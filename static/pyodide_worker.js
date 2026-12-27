@@ -76,11 +76,15 @@ fastapi_mod.HTTPException = HTTPException
 fastapi_mod.Request = Request
 sys.modules["fastapi"] = fastapi_mod
 
+class _AnyShim:
+    def __init__(self, *a, **kw):
+        pass
+
 for sub in ("fastapi.middleware", "fastapi.middleware.cors", "fastapi.responses", "fastapi.staticfiles"):
     m = types.ModuleType(sub)
-    m.CORSMiddleware = object
-    m.FileResponse = object
-    m.StaticFiles = object
+    m.CORSMiddleware = _AnyShim
+    m.FileResponse = _AnyShim
+    m.StaticFiles = _AnyShim
     sys.modules[sub] = m
 
 pydantic_mod = types.ModuleType("pydantic")
