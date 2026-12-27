@@ -1,0 +1,6 @@
+fastapi>=0.115.0
+uvicorn>=0.32.0
+python-chess>=1.999
+numpy>=1.26.0
+pydantic>=2.8.0
+pywebview>=5.3.0

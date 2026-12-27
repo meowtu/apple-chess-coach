@@ -1,0 +1,12 @@
+.venv
+__pycache__
+*.pyc
+.DS_Store
+engines/stockfish-bin
+engines/stockfish-windows-x86-64.exe
+engines/cloudflared
+dist
+Apple Chess Coach.app
+windows-installer
+data/apple_chess.db
+data/public_url.txt
