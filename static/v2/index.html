@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Chess Coach" />
+  <meta name="theme-color" content="#262421" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/static/assets/coach-apple-happy.jpg" />
+  <title>Apple Chess Coach v2 — FX</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="/static/v2/fx.css?v=1" />
+</head>
+<body>
+  <!-- Top Header -->
+  <header class="topbar">
+    <div class="brand">
+      <img src="/static/assets/coach-apple-happy.jpg" alt="Тренер Яблоко" class="brand-logo" />
+      <div>
+        <div class="brand-title" data-i18n="appTitle">Apple Chess Coach — Тренер Яблоко</div>
+        <div class="brand-sub">
+          <span class="engine-pill" id="engineNameBadge">Stockfish 19 NNUE</span><span class="v2-pill">v2 FX</span>
+          <span data-i18n="appSub">+ обучаемая нейросеть AppleNet</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-actions">
+      <select class="lang-select" id="langSelect" title="Language / Язык / שפה">
+        <option value="ru">🇷🇺 Русский</option>
+        <option value="en">🇬🇧 English</option>
+        <option value="he">🇮🇱 עברית</option>
+      </select>
+      <button class="btn" id="btnPhoneLink" title="Скопировать ссылку для iPhone (работает вне дома)">📱 iPhone</button>
+      <button class="btn btn-warn" id="btnHint" data-i18n="btnHint">💡 Подсказка</button>
+      <button class="btn" id="btnUndo" data-i18n="btnUndo">↩️ Назад</button>
+      <button class="btn" id="btnFlip" data-i18n="btnFlip">🔄 Перевернуть</button>
+      <button class="btn btn-primary" id="btnQuickNew" data-i18n="btnQuickNew">♟️ Новая партия</button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="workspace">
+    <!-- Left Column: Chessboard + Eval Bar + Bot HUD + Navigation -->
+    <section class="board-stage">
+      <!-- Review / Drill Banner -->
+      <div class="drill-banner" id="modeBanner">
+        <div>
+          <strong id="modeBannerTitle">📖 Тренировка дебюта</strong>
+          <div style="font-size:11.5px; color:#d7e7f7;" id="modeBannerSub">Шаг 1 / 10</div>
+        </div>
+        <button class="btn btn-sm" id="btnExitBanner">Вернуться в партию</button>
+      </div>
+
+      <!-- Top Opponent Bar (Bot + Inline ELO 500-2500 + Blunder Risk % + Pure Black/White Eval Pill) -->
+      <div class="player-strip" id="topPlayerBar">
+        <div class="player-info">
+          <div class="player-avatar" id="topAvatar">🤖</div>
+          <div>
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="player-name" id="topName">Бот Stockfish</span>
+              <select class="inline-elo-select" id="inlineEloSelect" title="Выбрать уровень бота (500–2500 ELO)">
+                <option value="500">500 ELO</option>
+                <option value="700">700 ELO</option>
+                <option value="900">900 ELO</option>
+                <option value="1000" selected>1000 ELO</option>
+                <option value="1200">1200 ELO</option>
+                <option value="1400">1400 ELO</option>
+                <option value="1600">1600 ELO</option>
+                <option value="1800">1800 ELO</option>
+                <option value="2000">2000 ELO</option>
+                <option value="2200">2200 ELO</option>
+                <option value="2500">2500 ELO</option>
+              </select>
+            </div>
+            <div class="captured-row" id="topCaptured"></div>
+          </div>
+        </div>
+
+        <!-- Live Risk % + Pure Black/White Engine Advantage Pill right next to the Bot -->
+        <div class="bot-hud-badges">
+          <div class="risk-hud-pill" id="botRiskHud" title="Твой риск ошибиться в текущей позиции (AppleNet + тактика)">
+            <span class="risk-hud-lbl">Риск ошибки</span>
+            <strong class="risk-hud-val" id="botRiskVal">—%</strong>
+          </div>
+          <div class="eval-bw-pill eval-bw-white" id="botEvalPill" title="Преимущество по движку Stockfish 19 (белый фон = белые, чёрный фон = чёрные)">
+            0.0
+          </div>
+        </div>
+      </div>
+
+      <!-- Eval Bar + Board -->
+      <div class="board-with-eval">
+        <div class="eval-bar-wrap" id="evalBarWrap" title="Шкала преимущества Stockfish 19 NNUE">
+          <span class="eval-label eval-label-top" id="evalLabelTop"></span>
+          <div class="eval-center-tick"></div>
+          <div class="eval-fill-white" id="evalFillWhite"></div>
+          <span class="eval-label eval-label-bottom" id="evalLabelBottom">0.0</span>
+        </div>
+
+        <div class="board-container" id="boardContainer">
+          <div class="chessboard" id="chessboard"></div>
+          <svg class="check-overlay" id="checkOverlay" viewBox="0 0 800 800"></svg>
+          <div class="pieces-layer" id="piecesLayer"></div>
+          <svg class="arrow-overlay" id="arrowOverlay" viewBox="0 0 800 800"></svg>
+          <div class="badge-layer" id="badgeLayer"></div>
+          <div class="fx-banner" id="fxBanner"></div>
+        </div>
+      </div>
+
+      <!-- Bottom Player Bar + Arrow-Key Transport Controls -->
+      <div class="player-strip" id="bottomPlayerBar">
+        <div class="player-info">
+          <div class="player-avatar" id="bottomAvatar">👤</div>
+          <div>
+            <span class="player-name" id="bottomName">Ты</span>
+            <span class="player-elo" id="bottomElo">(Белые)</span>
+          </div>
+          <div class="captured-row" id="bottomCaptured" style="margin-left:6px;"></div>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:8px;">
+          <!-- Step Navigation Buttons (also bound to Keyboard ← → Home End) -->
+          <div class="nav-controls" title="Листать ходы (также работают стрелки ← → ↑ ↓ на клавиатуре)">
+            <button class="nav-btn" id="navFirst" title="В начало (↑ / Home)">⏮</button>
+            <button class="nav-btn" id="navPrev" title="Ход назад (←)">◀</button>
+            <span class="nav-ply-label" id="navPlyLabel">0/0</span>
+            <button class="nav-btn" id="navNext" title="Ход вперёд (→)">▶</button>
+            <button class="nav-btn" id="navLast" title="К последнему ходу (↓ / End)">⏭</button>
+          </div>
+          <span class="accuracy-badge" id="accuracyBadge">Точность: —</span>
+        </div>
+      </div>
+
+      <!-- Quick Visual & Rollback Overlays Toolbar -->
+      <div class="board-toolbar">
+        <div class="toolbar-group">
+          <button class="toggle-chip active" id="toggleFx" title="Спецэффекты: Танос-пыль при мате, сакура, линии шаха">✨ Эффекты</button>
+          <button class="toggle-chip active" id="toggleAutoRollback" title="При ошибке больше 1.0 преимущества игра откатит ход и объяснит ошибку">🛡️ Авто-откат &gt;1.0</button>
+          <button class="toggle-chip" id="toggleEngineArrow" title="Всегда показывать стрелку лучшего хода">🟢 Стрелка ИИ</button>
+          <button class="toggle-chip" id="toggleThreatArrow" title="Подсвечивать угрозы постоянно">🔴 Угрозы</button>
+        </div>
+        <div class="toolbar-group">
+          <button class="toggle-chip active" id="toggleSound">🔊 Звук</button>
+          <span style="font-size:11px; color:var(--text-muted);" id="statusMini">Твой ход</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Coach Apple & 5 Tabs -->
+    <aside class="sidebar">
+      <!-- Persistent Chess.com-Style Coach Speech Bubble with Selectable Personas -->
+      <div class="coach-card" id="coachCard">
+        <div class="coach-avatar-wrap">
+          <div id="coachAvatarSlot">
+            <img src="/static/assets/coach-apple-happy.jpg" alt="Coach" class="coach-avatar" id="coachAvatar" />
+          </div>
+          <select class="persona-select" id="personaSelect" title="Выбрать персонажа-тренера">
+            <option value="apple">🍎 Яблоко</option>
+            <option value="cat">🐱 Кот</option>
+            <option value="trump">🇺🇸 Трамп</option>
+            <option value="netanyahu">🇮🇱 Нетаньяху</option>
+            <option value="xi">🇨🇳 Си Цзиньпин</option>
+            <option value="kim">🇰🇵 Ким Чен Ын</option>
+            <option value="kirk">🎤 Чарли Кирк</option>
+          </select>
+        </div>
+        <div class="coach-body coach-bubble">
+          <div class="coach-name-tag">
+            <span class="coach-cls-row">
+              <span class="coach-cls-icon" id="coachClsIcon" style="display:none;">?</span>
+              <span class="coach-headline" id="coachHeadline">Привет! Я твой тренер!</span>
+            </span>
+            <span class="eval-bw-pill eval-bw-white coach-eval-pill" id="coachEvalPill">0.0</span>
+          </div>
+          <div class="coach-msg" id="coachMsg">Загружаю Stockfish 19 NNUE и нейросеть AppleNet...</div>
+          <div class="coach-tip" id="coachTip">💡 Выбирай уровень бота (500–2500 ELO) и играй — при ошибке &gt; 1.0 покажу, к чему она ведёт!</div>
+          <!-- Chess.com-style Review Actions: Show Best Line (Parallel Universe!) + Next Move -->
+          <div class="coach-review-actions" id="coachReviewActions" style="display:none;">
+            <button class="btn btn-primary btn-sm" id="btnShowUniverse" title="Разыграть лучший ход на доске (новая вселенная)">🌌 Показать лучший</button>
+            <button class="btn btn-sm" id="btnExitUniverse" style="display:none;">↩ На старую доску</button>
+            <button class="btn btn-sm" id="btnCoachNext">➡ Далее</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Navigation Tabs -->
+      <nav class="tabs-nav tabs-5">
+        <button class="tab-btn active" data-tab="coach">🎯 Игра</button>
+        <button class="tab-btn" data-tab="analyzer">🔬 Анализ</button>
+        <button class="tab-btn" data-tab="openings">📖 Дебюты</button>
+        <button class="tab-btn" data-tab="neural">🧠 ИИ</button>
+        <button class="tab-btn" data-tab="setup">⚙️ Бот</button>
+      </nav>
+
+      <!-- TAB 1: Live Coaching, Visual 10-Step Future Rollback Simulator, Eval Graph & Clickable Move List -->
+      <div class="tab-panel active" id="tab-coach">
+        <!-- Interactive Future Line Mini-Board (replaces plain text on >1.0 rollback, auto-clears on next valid move!) -->
+        <div class="card rollback-card" id="rollbackCard" style="display:none;">
+          <div class="future-header">
+            <span class="future-title">🔮 Что случится дальше</span>
+            <div class="future-branch-tabs">
+              <button class="branch-tab active-bad" id="btnBranchBlunder">❌ Твой ход</button>
+              <button class="branch-tab" id="btnBranchBest">✅ Лучший</button>
+            </div>
+          </div>
+
+          <div class="future-body">
+            <!-- Left: Interactive Mini-Board + Controls -->
+            <div class="mini-board-col">
+              <div class="mini-board-wrap" id="miniBoardWrap">
+                <div class="mini-board-grid" id="miniBoardGrid"></div>
+                <svg class="mini-arrow-overlay" id="miniArrowOverlay" viewBox="0 0 800 800"></svg>
+              </div>
+              <div class="mini-controls">
+                <button class="nav-btn" id="miniPrev" title="Шаг назад">◀</button>
+                <span class="mini-step-lbl" id="miniStepLbl">1 / 4</span>
+                <button class="nav-btn" id="miniNext" title="Шаг вперёд">▶</button>
+                <button class="btn btn-sm mini-play-btn" id="miniPlayBtn" title="Автопроигрывание ветки">▶ Пуск</button>
+              </div>
+            </div>
+
+            <!-- Right: Per-Side Losses + Positional Verdict -->
+            <div class="future-info-col">
+              <div class="future-step-top">
+                <span class="future-cur-move" id="miniCurMove">1. Bxc6</span>
+                <span class="eval-bw-pill eval-bw-black" id="miniEndEvalPill" style="font-size:11.5px; padding:2px 7px; min-width:44px;">+1.3</span>
+              </div>
+
+              <div class="losses-box">
+                <div class="loss-row">
+                  <span class="loss-who">Ты теряешь:</span>
+                  <span class="loss-pieces loss-bad" id="miniPlayerLost">—</span>
+                </div>
+                <div class="loss-row">
+                  <span class="loss-who">Соперник:</span>
+                  <span class="loss-pieces loss-good" id="miniEnemyLost">—</span>
+                </div>
+                <div class="loss-net" id="miniNetMat">Равенство по материалу</div>
+              </div>
+
+              <div class="future-why-title" id="miniWhyTitle">Почему позиция хуже:</div>
+              <ul class="future-reasons" id="miniReasonsList"></ul>
+            </div>
+          </div>
+
+          <!-- Future Steps Strip + Expand to 10 Steps Button -->
+          <div class="future-steps-strip" id="miniStepsStrip"></div>
+          <div class="future-footer">
+            <button class="btn btn-sm" id="btnExpand10" style="font-size:11px; padding:4px 9px;">🔭 Раскрыть до 10 шагов</button>
+            <span style="font-size:10.5px; color:var(--text-muted);">На следующем верном ходу исчезнет</span>
+          </div>
+        </div>
+
+        <!-- Advantage Graph (Clickable to jump to any ply!) -->
+        <div class="card">
+          <div class="card-title">
+            <span>📈 График преимущества</span>
+            <span id="openingInlineBadge" style="font-size:11px; color:var(--accent-blue);">Начало партии</span>
+          </div>
+          <svg class="eval-graph-svg clickable-graph" id="evalGraphSvg" viewBox="0 0 380 76" preserveAspectRatio="none"></svg>
+        </div>
+
+        <!-- Move History with Clickable Plies & Arrow-Key Hint -->
+        <div class="card">
+          <div class="card-title">
+            <span>📜 Ходы (клик или ← → на клавиатуре)</span>
+            <span id="moveCountText" style="font-size:11px;">0 ходов</span>
+          </div>
+          <div class="moves-grid" id="movesGrid">
+            <div style="grid-column:1/-1; font-size:12px; color:var(--text-muted);">Сделай первый ход — e2-e4 или d2-d4!</div>
+          </div>
+        </div>
+
+        <!-- Threat Radar Summary -->
+        <div class="card">
+          <div class="card-title">
+            <span>🛡️ Радар опасностей</span>
+            <span class="danger-pill danger-safe" id="dangerPill">Безопасно</span>
+          </div>
+          <div id="dangerList">
+            <div style="font-size:12px; color:var(--text-muted);">Прямых тактических угроз нет.</div>
+          </div>
+        </div>
+
+        <!-- Engine Lines (Compact) -->
+        <div class="card">
+          <div class="card-title">
+            <span>⚡ Линии Stockfish 19 NNUE</span>
+            <span id="engineDepthText" style="font-size:11px; color:var(--accent-green);">Глубина —</span>
+          </div>
+          <div id="engineLines"></div>
+        </div>
+      </div>
+
+      <!-- TAB 2: Full Chess.com-Style Game Analyzer (Current Game, Chess.com File Upload .pgn/.zip, Username, PGN) -->
+      <div class="tab-panel" id="tab-analyzer">
+        <div class="card">
+          <div class="card-title">
+            <span>🔬 Анализатор партий (Stockfish 19 NNUE)</span>
+          </div>
+          <div style="display:flex; gap:6px; margin-bottom:10px;">
+            <button class="btn btn-primary btn-sm" id="btnAnalyzeCurrent" style="flex:1; justify-content:center;">
+              🔬 Разобрать текущую партию
+            </button>
+            <button class="btn btn-sm" id="btnExitAnalyzer" style="display:none;">✕ Закрыть</button>
+          </div>
+
+          <!-- Chess.com File Upload (.pgn / .txt / .zip) -->
+          <div class="upload-dropzone" id="pgnDropzone">
+            <input type="file" id="pgnFileInput" accept=".pgn,.txt,.zip" style="display:none;" />
+            <div style="font-weight:800; font-size:12.5px; color:#fff;">📁 Загрузить файл партий с Chess.com</div>
+            <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">
+              Форматы <strong>.pgn</strong>, <strong>.zip</strong> или <strong>.txt</strong> (можно сразу много партий в одном файле)
+            </div>
+            <div style="font-size:10.5px; color:var(--accent-green); margin-top:4px;">
+              На Chess.com: Архив партий → выбери партии → Скачать (PGN)
+            </div>
+          </div>
+
+          <!-- Direct Chess.com Username Fetch -->
+          <div class="chesscom-user-row">
+            <input type="text" id="chesscomUsername" class="text-input" placeholder="Или ник на Chess.com (например, Hikaru)" />
+            <button class="btn btn-sm" id="btnFetchChessCom">🌐 Загрузить</button>
+          </div>
+
+          <details style="margin-top:8px;">
+            <summary style="font-size:11.5px; color:var(--accent-blue); cursor:pointer; font-weight:700;">
+              📋 Или вставить текст PGN вручную
+            </summary>
+            <textarea id="pgnInput" class="pgn-textarea" placeholder="Вставь сюда PGN партии, например: 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6..."></textarea>
+            <button class="btn btn-apple btn-sm" id="btnAnalyzePgn" style="width:100%; justify-content:center; margin-top:6px;">
+              ⚡ Проанализировать PGN
+            </button>
+          </details>
+          <div id="analyzerStatus" style="font-size:11.5px; color:var(--accent-gold); margin-top:6px;"></div>
+        </div>
+
+        <!-- Imported Chess.com Games List -->
+        <div class="card" id="importedGamesCard" style="display:none;">
+          <div class="card-title">
+            <span id="importedGamesTitle">📂 Загруженные партии Chess.com</span>
+            <span class="engine-pill" id="importedGamesCount">0</span>
+          </div>
+          <div id="importedGamesList" class="imported-games-list"></div>
+        </div>
+
+        <!-- Analyzer Results Container -->
+        <div id="analyzerResults" style="display:none; flex-direction:column; gap:10px;">
+          <!-- Accuracy & Performance Rating -->
+          <div class="card">
+            <div class="card-title">
+              <span id="anTitle">Отчёт по партии</span>
+              <span class="eco-tag" id="anOpeningTag">C50</span>
+            </div>
+            <div class="an-summary-grid">
+              <div class="an-side-box an-white-box">
+                <div style="font-size:11px; opacity:0.75;">⬜ Белые</div>
+                <div class="an-acc-num" id="anWhiteAcc">—%</div>
+                <div style="font-size:11px; font-weight:700;" id="anWhiteElo">~— ELO</div>
+              </div>
+              <div class="an-side-box an-black-box">
+                <div style="font-size:11px; opacity:0.75;">⬛ Чёрные</div>
+                <div class="an-acc-num" id="anBlackAcc">—%</div>
+                <div style="font-size:11px; font-weight:700;" id="anBlackElo">~— ELO</div>
+              </div>
+            </div>
+
+            <!-- Move Quality Breakdown Table -->
+            <div class="an-breakdown" id="anBreakdown"></div>
+          </div>
+
+          <!-- Interactive Analyzer Graph -->
+          <div class="card">
+            <div class="card-title">
+              <span>📊 График партии (нажми на точку или жми ← →)</span>
+            </div>
+            <svg class="eval-graph-svg clickable-graph" id="anGraphSvg" viewBox="0 0 380 76" preserveAspectRatio="none"></svg>
+          </div>
+
+          <!-- Current Analyzed Move Commentary -->
+          <div class="card" id="anMoveCommentCard">
+            <div class="card-title">
+              <span id="anStepHeader">Ход 0</span>
+              <span class="eval-bw-pill eval-bw-white" id="anStepEvalPill" style="font-size:11px; padding:2px 7px;">0.0</span>
+            </div>
+            <div id="anStepComment" style="font-size:12.5px; line-height:1.42; color:#eae4db;">Листай стрелками ← → или нажми на ключевой момент ниже.</div>
+          </div>
+
+          <!-- Critical Moments -->
+          <div class="card">
+            <div class="card-title">
+              <span>🔥 Ключевые моменты партии</span>
+            </div>
+            <div id="anCriticalList" style="display:flex; flex-direction:column; gap:6px;"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: Openings Builder & Guided Trainer -->
+      <div class="tab-panel" id="tab-openings">
+        <div class="card" id="currentOpeningCard">
+          <div class="card-title">
+            <span>🧭 Текущий дебют на доске</span>
+            <span class="eco-tag" id="curEco">A00</span>
+          </div>
+          <div style="font-size:14.5px; font-weight:800; margin-bottom:4px;" id="curOpeningName">Начальная стадия</div>
+          <div style="font-size:12px; color:var(--text-muted); line-height:1.4; margin-bottom:8px;" id="curOpeningSummary"></div>
+          <div style="font-size:11.5px; font-weight:700; color:var(--accent-green); margin-bottom:4px;">Ключевые идеи:</div>
+          <ul class="bullet-list" id="curOpeningIdeas"></ul>
+          <div style="font-size:11.5px; font-weight:700; color:var(--accent-gold); margin:8px 0 4px;">Ловушки и опасности:</div>
+          <ul class="bullet-list traps" id="curOpeningTraps"></ul>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span>🎓 Тренажёр лучших дебютов</span>
+          </div>
+          <div class="opening-filter">
+            <button class="btn btn-sm btn-primary" data-op-filter="all">Все (12)</button>
+            <button class="btn btn-sm" data-op-filter="white">⬜ За белых</button>
+            <button class="btn btn-sm" data-op-filter="black">⬛ За чёрных</button>
+          </div>
+          <div id="openingsLibrary"></div>
+        </div>
+      </div>
+
+      <!-- TAB 4: Trainable Neural Network (AppleNet Lab) -->
+      <div class="tab-panel" id="tab-neural">
+        <div class="card">
+          <div class="card-title">
+            <span>🧠 Персональная нейросеть AppleNet</span>
+            <span class="engine-pill" id="nnParamsBadge">207K весов</span>
+          </div>
+          <div style="font-size:11.5px; color:var(--text-muted); line-height:1.4; margin-bottom:10px;">
+            Обучаемая нейросеть (Residual MLP + AdamW). Она автоматически запоминает твои ошибки (даже после авто-отката!) и предсказывает твой персональный <strong>Риск ошибки %</strong>.
+          </div>
+
+          <div class="nn-metric-grid">
+            <div class="nn-metric">
+              <div class="nn-metric-label">Пройдено эпох</div>
+              <div class="nn-metric-val" id="nnEpochs">0</div>
+            </div>
+            <div class="nn-metric">
+              <div class="nn-metric-label">Ошибка (Loss)</div>
+              <div class="nn-metric-val" id="nnLoss">—</div>
+            </div>
+            <div class="nn-metric">
+              <div class="nn-metric-label">Позиций в базе</div>
+              <div class="nn-metric-val" id="nnDatasetTotal">0</div>
+            </div>
+            <div class="nn-metric">
+              <div class="nn-metric-label">Из твоих партий</div>
+              <div class="nn-metric-val" id="nnUserSamples" style="color:var(--accent-teal);">0</div>
+            </div>
+          </div>
+
+          <div style="margin-bottom:8px;">
+            <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px;">Кривая обучения Loss:</div>
+            <svg class="eval-graph-svg" id="nnLossSvg" viewBox="0 0 380 76" preserveAspectRatio="none"></svg>
+          </div>
+
+          <button class="btn btn-apple" id="btnTrainNet" style="width:100%; justify-content:center;">
+            ⚡ Обучить нейросеть (Stockfish + мои партии)
+          </button>
+          <div id="nnTrainLog" style="font-size:11.5px; color:var(--accent-green); margin-top:7px; min-height:16px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>📊 Твой профиль навыков</span></div>
+          <div id="skillsContainer"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>🏆 Сыгранные партии (можно разобрать)</span></div>
+          <div id="gamesHistoryList" style="font-size:12px; color:var(--text-muted);">
+            Сыграй полную партию — она появится здесь!
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 5: Game Setup & Bot ELO (500..2500) -->
+      <div class="tab-panel" id="tab-setup">
+        <div class="card">
+          <div class="card-title">
+            <span>🤖 Сила бота (500 – 2500 ELO)</span>
+            <span id="eloValueDisplay" style="font-size:13px; color:var(--accent-green); font-weight:800;">1000 ELO</span>
+          </div>
+          <div class="elo-grid" id="eloPresets">
+            <button class="elo-preset" data-elo="500">
+              <div class="elo-preset-num">500 ELO</div>
+              <div class="elo-preset-lbl">🌱 Новичок</div>
+            </button>
+            <button class="elo-preset" data-elo="800">
+              <div class="elo-preset-num">800 ELO</div>
+              <div class="elo-preset-lbl">🍏 Базовый</div>
+            </button>
+            <button class="elo-preset active" data-elo="1000">
+              <div class="elo-preset-num">1000 ELO</div>
+              <div class="elo-preset-lbl">🍎 Любитель</div>
+            </button>
+            <button class="elo-preset" data-elo="1400">
+              <div class="elo-preset-num">1400 ELO</div>
+              <div class="elo-preset-lbl">♟️ Клубный</div>
+            </button>
+            <button class="elo-preset" data-elo="1800">
+              <div class="elo-preset-num">1800 ELO</div>
+              <div class="elo-preset-lbl">⚔️ Разрядник</div>
+            </button>
+            <button class="elo-preset" data-elo="2200">
+              <div class="elo-preset-num">2200 ELO</div>
+              <div class="elo-preset-lbl">👑 КМС / Мастер</div>
+            </button>
+            <button class="elo-preset" data-elo="2500" style="grid-column:1/-1;">
+              <div class="elo-preset-num">2500 ELO</div>
+              <div class="elo-preset-lbl">🔥 Гроссмейстерский уровень</div>
+            </button>
+          </div>
+          <input type="range" id="eloSlider" min="500" max="2500" step="50" value="1000" style="width:100%; accent-color: var(--accent-green);" />
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>♟️ Цвет фигур и старт</span></div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px;">
+            <button class="btn btn-primary" id="btnChooseWhite" style="justify-content:center;">⬜ Играть за белых</button>
+            <button class="btn" id="btnChooseBlack" style="justify-content:center;">⬛ Играть за чёрных</button>
+          </div>
+          <button class="btn btn-apple" id="btnStartConfigured" style="width:100%; justify-content:center;">
+            🚀 Начать новую партию с тренером
+          </button>
+        </div>
+
+        <div class="card">
+          <div class="card-title"><span>🎨 Тема доски</span></div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button class="btn btn-sm" data-theme="classic">🟩 Chess.com Классика</button>
+            <button class="btn btn-sm" data-theme="wood">🟫 Ореховое дерево</button>
+            <button class="btn btn-sm" data-theme="midnight">🟦 Ночной сланец</button>
+            <button class="btn btn-sm" data-theme="orchard">🍎 Яблоневый сад</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Promotion Picker Modal -->
+  <div class="modal-backdrop" id="promoModal">
+    <div class="promo-dialog">
+      <div style="font-weight:800; font-size:15px;">Превращение пешки! Выбери фигуру:</div>
+      <div class="promo-choices" id="promoChoices"></div>
+    </div>
+  </div>
+
+  <script src="/static/i18n.js"></script>
+  <script src="/static/personas.js"></script>
+  <script src="/static/pieces.js"></script>
+  <script src="/static/web_runtime.js?v=2"></script>
+  <script src="/static/v2/fx.js?v=1"></script>
+  <script src="/static/v2/app.js?v=1"></script>
+</body>
+</html>

@@ -1391,3 +1391,10 @@ def serve_manifest() -> FileResponse:
 @app.get("/")
 def serve_index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/v2")
+@app.get("/v2/")
+def serve_index_v2() -> FileResponse:
+    """Version 2: same coach + special effects (Thanos dust / sakura on mate, check lines, etc.)."""
+    return FileResponse(STATIC_DIR / "v2" / "index.html")

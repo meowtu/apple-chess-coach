@@ -1,0 +1,184 @@
+/* Apple Chess Coach v2 — special effects styles */
+
+.fx-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+
+.board-toolbar { flex-wrap: wrap; row-gap: 6px; }
+
+/* ---------- Check line overlay (between squares and pieces) ---------- */
+.check-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.check-overlay .chk { animation: chkIn 0.35s ease-out both; }
+@keyframes chkIn { from { opacity: 0; } to { opacity: 1; } }
+
+.check-overlay .chk-sq {
+  fill: rgba(255, 45, 45, 0.18);
+  animation: chkSq 1.4s ease-in-out infinite;
+}
+@keyframes chkSq {
+  0%, 100% { fill: rgba(255, 45, 45, 0.14); }
+  50% { fill: rgba(255, 45, 45, 0.4); }
+}
+
+.check-overlay .chk-src {
+  fill: rgba(255, 40, 40, 0.12);
+  stroke: rgba(255, 70, 60, 0.95);
+  stroke-width: 6;
+  animation: chkSrc 1.2s ease-in-out infinite;
+}
+@keyframes chkSrc {
+  0%, 100% { stroke-opacity: 0.55; }
+  50% { stroke-opacity: 1; }
+}
+
+.check-overlay .chk-beam-glow {
+  fill: none;
+  stroke: rgba(255, 30, 30, 0.6);
+  stroke-width: 30;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: url(#chkGlow);
+}
+.check-overlay .chk-beam {
+  fill: none;
+  stroke: rgba(255, 85, 70, 0.95);
+  stroke-width: 8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.check-overlay .chk-flow {
+  fill: none;
+  stroke: #fff4ef;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 14 34;
+  opacity: 0.9;
+  animation: chkFlow 0.85s linear infinite;
+}
+@keyframes chkFlow { to { stroke-dashoffset: -48; } }
+
+.check-overlay .chk-head { fill: rgba(255, 85, 70, 0.95); }
+
+.check-overlay .chk-tag rect {
+  fill: rgba(30, 6, 6, 0.86);
+  stroke: rgba(255, 80, 70, 0.95);
+  stroke-width: 2.5;
+}
+.check-overlay .chk-tag text {
+  fill: #ffe9e6;
+  font: 800 23px -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  dominant-baseline: central;
+  text-anchor: middle;
+}
+
+/* attacker glows */
+.piece-sprite.checking-piece {
+  animation: chkPiece 1.1s ease-in-out infinite;
+}
+@keyframes chkPiece {
+  0%, 100% { filter: drop-shadow(0 0 2px rgba(255, 40, 40, 0.7)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3)); }
+  50% { filter: drop-shadow(0 0 9px rgba(255, 40, 40, 1)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.3)); }
+}
+
+/* tapped / selected piece lifts up a little */
+.piece-sprite.lifted svg {
+  transform: translateY(-5%) scale(1.07);
+}
+.piece-sprite.lifted {
+  filter: drop-shadow(0 7px 7px rgba(0, 0, 0, 0.42));
+}
+
+/* ---------- Board-level pulses ---------- */
+.board-container::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  opacity: 0;
+  border-radius: inherit;
+}
+.board-container.fx-mate-flash::before {
+  box-shadow: inset 0 0 70px 16px rgba(255, 20, 20, 0.9);
+  animation: fxVignette 1.3s ease-out;
+}
+.board-container.fx-sakura-glow::before {
+  box-shadow: inset 0 0 70px 14px rgba(255, 150, 200, 0.75);
+  animation: fxVignette 1.6s ease-out;
+}
+@keyframes fxVignette {
+  0% { opacity: 0; }
+  18% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.board-container.fx-shake { animation: fxShake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97); }
+@keyframes fxShake {
+  10%, 90% { transform: translate3d(-1px, 0, 0); }
+  20%, 80% { transform: translate3d(3px, 1px, 0); }
+  30%, 50%, 70% { transform: translate3d(-5px, -1px, 0); }
+  40%, 60% { transform: translate3d(5px, 1px, 0); }
+}
+.board-container.fx-shake-soft { animation: fxShakeSoft 0.3s ease; }
+@keyframes fxShakeSoft {
+  25% { transform: translate3d(-2px, 0, 0); }
+  50% { transform: translate3d(2px, 0, 0); }
+  75% { transform: translate3d(-1px, 0, 0); }
+}
+
+/* ---------- Mate banner ---------- */
+.fx-banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 20;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  font-weight: 900;
+  font-size: clamp(22px, 7vw, 44px);
+  letter-spacing: 2px;
+  color: #fff;
+  white-space: nowrap;
+  text-shadow: 0 0 18px rgba(255, 40, 40, 0.95), 0 2px 4px #000;
+}
+.fx-banner.win { text-shadow: 0 0 18px rgba(255, 120, 180, 0.95), 0 2px 4px #000; }
+.fx-banner.show { animation: fxBanner 2.7s ease forwards; }
+@keyframes fxBanner {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
+  12% { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+  22% { transform: translate(-50%, -50%) scale(1); }
+  70% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -62%) scale(1); }
+}
+
+.v2-pill {
+  font-size: 10px;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff6fa5, #ff3b30);
+  color: #fff;
+  margin-left: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .check-overlay .chk-flow, .check-overlay .chk-sq, .piece-sprite.checking-piece { animation: none; }
+}
+
+/* narrow phones: let the header buttons wrap instead of widening the page */
+.topbar { flex-wrap: wrap; row-gap: 8px; }
+.topbar-actions { flex-wrap: wrap; }
