@@ -1481,6 +1481,7 @@ body.rtl .coach-bubble::before {
 
   .topbar-actions {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: space-between;
     gap: 4px;
   }

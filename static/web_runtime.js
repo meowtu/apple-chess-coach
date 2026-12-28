@@ -26,39 +26,57 @@
 
     init() {
       if (this.readyPromise) return this.readyPromise;
-      this.readyPromise = new Promise((resolve, reject) => {
-        const wasmSupported =
-          typeof WebAssembly === "object" &&
-          WebAssembly.validate(Uint8Array.of(0x0, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00));
-        const url = wasmSupported ? "./static/vendor/stockfish.wasm.js" : "./static/vendor/stockfish.js";
-        try {
-          this.worker = new Worker(url);
-        } catch (err) {
-          reject(err);
-          return;
-        }
-        let uciDone = false;
-        this.worker.onmessage = (e) => {
-          const line = String(e.data || "").trim();
-          if (!uciDone) {
-            if (line.startsWith("id name ")) {
-              this.engineName = line.slice(8).trim() + " (24/7 Web)";
-            }
-            if (line === "uciok") {
-              this.worker.postMessage("isready");
-            } else if (line === "readyok") {
-              uciDone = true;
-              resolve(this.engineName);
-            }
+      const bootOne = (url) =>
+        new Promise((resolve, reject) => {
+          let w;
+          try {
+            w = new Worker(url);
+          } catch (err) {
+            reject(err);
             return;
           }
-          if (this.listener) this.listener(line);
-        };
-        this.worker.onerror = (err) => {
-          if (!uciDone) reject(err);
-        };
-        this.worker.postMessage("uci");
-      });
+          let uciDone = false;
+          const timer = setTimeout(() => {
+            if (!uciDone) {
+              try { w.terminate(); } catch (_) {}
+              reject(new Error("Stockfish worker timeout: " + url));
+            }
+          }, 12000);
+          w.onmessage = (e) => {
+            const line = String(e.data || "").trim();
+            if (!uciDone) {
+              if (line.startsWith("id name ")) {
+                this.engineName = line.slice(8).trim() + " (24/7 Web)";
+              }
+              if (line === "uciok") {
+                w.postMessage("isready");
+              } else if (line === "readyok") {
+                uciDone = true;
+                clearTimeout(timer);
+                this.worker = w;
+                resolve(this.engineName);
+              }
+              return;
+            }
+            if (this.listener) this.listener(line);
+          };
+          w.onerror = (err) => {
+            if (!uciDone) {
+              clearTimeout(timer);
+              try { w.terminate(); } catch (_) {}
+              reject(err);
+            }
+          };
+          w.postMessage("uci");
+        });
+
+      const wasmSupported =
+        typeof WebAssembly === "object" &&
+        WebAssembly.validate(Uint8Array.of(0x0, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00));
+
+      this.readyPromise = wasmSupported
+        ? bootOne("./static/vendor/stockfish.wasm.js").catch(() => bootOne("./static/vendor/stockfish.js"))
+        : bootOne("./static/vendor/stockfish.js");
       return this.readyPromise;
     }
 
@@ -259,9 +277,17 @@
         publicUrl: window.location.href.split("#")[0].split("?")[0],
       });
 
-      await Promise.all([sfReady, pyReady]);
-      const badge = document.getElementById("engineNameBadge");
-      if (badge) badge.textContent = sfWorker.engineName;
+      try {
+        await Promise.all([sfReady, pyReady]);
+        const badge = document.getElementById("engineNameBadge");
+        if (badge) badge.textContent = sfWorker.engineName;
+      } catch (err) {
+        bootPromise = null;
+        try { if (pyWorker) pyWorker.terminate(); } catch (_) {}
+        pyWorker = null;
+        setStatusText(`⚠️ Ошибка загрузки движка: ${err.message || err}. Нажми «Новая партия» или обнови страницу.`);
+        throw err;
+      }
     })();
     return bootPromise;
   }

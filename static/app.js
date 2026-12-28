@@ -2447,6 +2447,12 @@
       syncGridOrientation();
       state.busy = false;
       renderAll();
+    } catch (err) {
+      console.error("startNewGame failed:", err);
+      const statusEl = document.getElementById("statusMini");
+      if (statusEl) statusEl.textContent = "Ошибка загрузки — нажми «Новая партия»";
+      const msgEl = document.getElementById("coachMsg");
+      if (msgEl) msgEl.textContent = `⚠️ Не удалось запустить движок (${err.message || err}). Нажми «Новая партия» или обнови страницу.`;
     } finally {
       state.busy = false;
     }
@@ -2560,7 +2566,12 @@
       state.flipped = !state.flipped;
       syncGridOrientation();
       if (state.analyzerReport) renderAnalyzerBoardStep();
-      else renderAll({ animatePiecePositions: true });
+      else if (state.game) renderAll({ animatePiecePositions: true });
+      else {
+        for (const [sq, sp] of state.pieceSprites.entries()) {
+          setSpriteTransform(sp.el, sq, false);
+        }
+      }
     });
 
     // Keyboard Arrow Navigation (← → ↑ ↓ Home End)
@@ -2724,6 +2735,7 @@
 
   async function init() {
     initBoardGrid();
+    syncPiecesToFen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1", { instant: true });
     bindEvents();
     applyStaticTranslations();
     const savedUser = localStorage.getItem("apple_chess_cc_user");
