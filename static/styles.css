@@ -496,6 +496,13 @@ body {
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  .piece-sprite {
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+}
+
 .piece-sprite.no-anim {
   transition: none !important;
 }

@@ -549,6 +549,7 @@
     setSpriteTransform(el, sq, instant);
 
     el.addEventListener("pointerdown", onPiecePointerDown);
+    el.addEventListener("click", onPieceClick);
     el.addEventListener("contextmenu", (e) => e.preventDefault());
 
     layer.appendChild(el);
@@ -664,8 +665,33 @@
     return true;
   }
 
-  // ---------- 3. Pointer Drag & Drop ----------
+  // ---------- 3. Pointer Drag & Drop (Mouse only; Tap-to-Move on Touch/Phone) ----------
+  function isTouchInput(e) {
+    return (
+      e.pointerType === "touch" ||
+      (e.pointerType !== "mouse" && window.matchMedia && window.matchMedia("(pointer: coarse)").matches)
+    );
+  }
+
+  function onPieceClick(e) {
+    const el = e.currentTarget;
+    const tap = el._tapStart;
+    if (!tap) return;
+    el._tapStart = null;
+    if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 16) return;
+    if (state.userArrows.length > 0) {
+      state.userArrows = [];
+      renderArrows();
+    }
+    const sq = el.dataset.sq;
+    if (sq) handleSquareClick(sq);
+  }
+
   function onPiecePointerDown(e) {
+    if (isTouchInput(e)) {
+      e.currentTarget._tapStart = { x: e.clientX, y: e.clientY };
+      return;
+    }
     if (e.button === 2) {
       state.rightDragFrom = e.currentTarget.dataset.sq;
       return;
