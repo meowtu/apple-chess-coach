@@ -33,6 +33,9 @@ def resolve_engine_binary() -> Path:
         sys_sf = shutil.which("stockfish")
         if sys_sf:
             return Path(sys_sf)
+        games_sf = Path("/usr/games/stockfish")
+        if games_sf.exists():
+            return games_sf
         return engines_dir / "stockfish-linux"
     for name in ("stockfish-bin", "stockfish"):
         cand = engines_dir / name
@@ -196,43 +199,108 @@ def classify_move(
     in_book: bool,
     opponent_capture_still_winning: bool = False,
     cp_loss: Optional[int] = None,
+    before_mate: Optional[int] = None,
+    after_mate: Optional[int] = None,
+    same_depth_win_pct: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Calibrated Chess.com CAPS2-style move classification:
-    - Uses BOTH expected win-probability loss AND centipawn loss (prevents inflated 90% accuracy
-      in lopsided games where dropping 200cp barely shifts win% from 98% to 97%).
-    - Adds authentic 'miss' (❌ Упущенный шанс) when missing a big tactical/winning chance.
-    - Keeps Brilliant (!!) strictly for genuine SEE-verified sacrifices.
+    - Forced moves (only 1 legal move) are always 'best' with 100% accuracy.
+    - Same-depth MultiPV lookup dampens horizon jitter between eval[i] and eval[i+1].
+    - Explicit mate-transition rules prevent M+3 -> M+5 or +8 -> +5.5 from becoming blunders.
+    - Pure expected-points (win%) thresholds avoid aggressive false mistakes in winning/losing positions.
+    - Brilliant (!!) stays strictly limited to genuine SEE-verified sacrifices.
     """
-    before_mover = before_win_pct if mover_color == chess.WHITE else (100.0 - before_win_pct)
-    after_mover = after_win_pct if mover_color == chess.WHITE else (100.0 - after_win_pct)
-    win_loss = max(0.0, before_mover - after_mover)
-    cpl = max(0, int(cp_loss)) if cp_loss is not None else int(win_loss * 14)
-
-    # Effective loss combines win% drop AND centipawn drop (for realistic CAPS2 accuracy!)
-    cp_eff = min(45.0, cpl / 14.5) if cpl >= 25 else 0.0
-    eff_loss = max(win_loss, cp_eff * 0.62)
-
-    played_uci = move.uci()
-    is_best = (best_uci is not None and played_uci == best_uci)
-
-    if is_best:
-        accuracy = 100.0
-    else:
-        accuracy = max(0.0, min(98.5, 103.1668 * math.exp(-0.056 * eff_loss) - 3.1669))
-
-    if in_book and win_loss < 3.5 and cpl < 55:
+    legal_count = board_before.legal_moves.count()
+    if legal_count <= 1:
         return {
-            "key": "book",
-            "label": "Теория",
-            "symbol": "📖",
-            "badge": "📖",
-            "color": "#a88865",
-            "win_loss": round(win_loss, 1),
+            "key": "best",
+            "label": "Лучший ход",
+            "symbol": "★",
+            "badge": "★",
+            "color": "#81b64c",
+            "win_loss": 0.0,
             "accuracy": 100.0,
         }
 
-    legal_count = board_before.legal_moves.count()
+    before_mover = before_win_pct if mover_color == chess.WHITE else (100.0 - before_win_pct)
+    after_mover = after_win_pct if mover_color == chess.WHITE else (100.0 - after_win_pct)
+    raw_win_loss = max(0.0, before_mover - after_mover)
+
+    played_uci = move.uci()
+    is_best = best_uci is not None and played_uci == best_uci
+
+    if is_best:
+        win_loss = 0.0
+    elif same_depth_win_pct is not None:
+        sd_mover = same_depth_win_pct if mover_color == chess.WHITE else (100.0 - same_depth_win_pct)
+        sd_loss = max(0.0, before_mover - sd_mover)
+        # Dampen horizon noise when the move was already evaluated in the same-depth MultiPV search
+        if raw_win_loss - sd_loss <= 18.0:
+            win_loss = min(raw_win_loss, sd_loss)
+        else:
+            win_loss = raw_win_loss
+    else:
+        win_loss = raw_win_loss
+
+    # Lichess / CAPS2 expected-points accuracy curve (no raw cp_loss double punishment)
+    if is_best:
+        accuracy = 100.0
+    else:
+        accuracy = round(max(0.0, min(99.5, 103.1668 * math.exp(-0.04354 * win_loss) - 3.1669)), 1)
+
+    # Compute mate states from mover's perspective
+    sign_m = 1 if mover_color == chess.WHITE else -1
+    bm_m = (before_mate * sign_m) if before_mate is not None else None
+    am_m = (after_mate * sign_m) if after_mate is not None else None
+    mover_had_mate = bm_m is not None and bm_m > 0
+    mover_has_mate = am_m is not None and am_m >= 0
+    enemy_had_mate = bm_m is not None and bm_m < 0
+    enemy_has_mate = am_m is not None and am_m < 0
+
+    def _res(key: str, label: str, symbol: str, color: str, acc: float) -> Dict[str, Any]:
+        return {
+            "key": key,
+            "label": label,
+            "symbol": symbol,
+            "badge": symbol,
+            "color": color,
+            "win_loss": round(win_loss, 1),
+            "accuracy": round(acc, 1),
+        }
+
+    # --- BOOK (📖) ---
+    if in_book and win_loss <= 4.5 and not (not enemy_had_mate and enemy_has_mate):
+        return _res("book", "Теория", "📖", "#a88865", 100.0)
+
+    # --- EXPLICIT MATE TRANSITIONS ---
+    if mover_had_mate and mover_has_mate:
+        if is_best:
+            return _res("best", "Лучший ход", "★", "#81b64c", 100.0)
+        if abs(am_m) <= abs(bm_m) + 2:
+            return _res("excellent", "Отлично", "✓", "#96bc4b", 96.0)
+        return _res("good", "Хороший ход", "✓", "#96af8b", 88.0)
+
+    if mover_had_mate and not mover_has_mate:
+        if after_mover >= 84.0:
+            if abs(bm_m) <= 3:
+                return _res("miss", "Упущенный шанс", "✕", "#ef6b63", 65.0)
+            return _res("good", "Хороший ход", "✓", "#96af8b", 82.0)
+        if after_mover >= 48.0:
+            return _res("miss", "Упущенный шанс", "✕", "#ef6b63", 45.0)
+        return _res("blunder", "Зевок!", "??", "#ca3431", 10.0)
+
+    if not enemy_had_mate and enemy_has_mate:
+        if before_mover >= 22.0:
+            return _res("blunder", "Зевок!", "??", "#ca3431", 5.0)
+        if before_mover >= 10.0 and abs(am_m) <= 3:
+            return _res("mistake", "Ошибка", "?", "#e58f2a", 32.0)
+        return _res("good", "Хороший ход", "✓", "#96af8b", 75.0)
+
+    if enemy_had_mate and enemy_has_mate:
+        if is_best:
+            return _res("best", "Лучший ход", "★", "#81b64c", 100.0)
+        return _res("good", "Хороший ход", "✓", "#96af8b", 80.0)
 
     gap_over_second = 0.0
     if second_best_win_pct is not None:
@@ -245,24 +313,16 @@ def classify_move(
         board_before.fullmove_number >= 5
         and legal_count >= 3
         and not board_before.is_check()
-        and (is_best or (win_loss <= 0.8 and cpl <= 20))
-        and before_mover < 90.0
+        and (is_best or win_loss <= 1.5)
+        and before_mover < 92.0
         and after_mover >= 55.0
-        and gap_over_second >= 6.0
+        and gap_over_second >= 5.0
         and opponent_capture_still_winning
     ):
         genuine_sac = is_genuine_sacrifice(board_before, move, board_after, mover_color)
 
     if genuine_sac:
-        return {
-            "key": "brilliant",
-            "label": "Бриллиантовый!",
-            "symbol": "!!",
-            "badge": "!!",
-            "color": "#1baca6",
-            "win_loss": round(win_loss, 1),
-            "accuracy": 100.0,
-        }
+        return _res("brilliant", "Бриллиантовый!", "!!", "#1baca6", 100.0)
 
     # --- STRICT CHESS.COM GREAT (!) CHECK ---
     captured_piece = board_before.piece_at(move.to_square)
@@ -277,93 +337,29 @@ def classify_move(
         is_best
         and legal_count >= 3
         and not trivial_recapture
-        and gap_over_second >= 15.0
-        and before_mover < 92.0
-        and after_mover >= 40.0
+        and gap_over_second >= 14.0
+        and before_mover < 90.0
+        and after_mover >= 42.0
     ):
-        return {
-            "key": "great",
-            "label": "Отличный ход!",
-            "symbol": "!",
-            "badge": "!",
-            "color": "#5c8bb0",
-            "win_loss": round(win_loss, 1),
-            "accuracy": 99.0,
-        }
+        return _res("great", "Отличный ход!", "!", "#5c8bb0", 99.0)
 
-    if is_best or (win_loss <= 0.6 and cpl <= 15):
-        return {
-            "key": "best",
-            "label": "Лучший ход",
-            "symbol": "★",
-            "badge": "★",
-            "color": "#81b64c",
-            "win_loss": round(win_loss, 1),
-            "accuracy": round(max(95.0, accuracy), 1),
-        }
-    if win_loss <= 3.0 and cpl <= 45:
-        return {
-            "key": "excellent",
-            "label": "Отлично",
-            "symbol": "✓",
-            "badge": "✓",
-            "color": "#96bc4b",
-            "win_loss": round(win_loss, 1),
-            "accuracy": round(accuracy, 1),
-        }
-    if win_loss <= 7.0 and cpl <= 90:
-        return {
-            "key": "good",
-            "label": "Хороший ход",
-            "symbol": "✓",
-            "badge": "✓",
-            "color": "#96af8b",
-            "win_loss": round(win_loss, 1),
-            "accuracy": round(accuracy, 1),
-        }
+    # --- PURE EXPECTED-POINTS THRESHOLDS ---
+    if is_best or win_loss <= 1.0:
+        return _res("best", "Лучший ход", "★", "#81b64c", 100.0 if is_best else max(96.0, accuracy))
+    if win_loss <= 3.5:
+        return _res("excellent", "Отлично", "✓", "#96bc4b", accuracy)
+    if win_loss <= 7.5:
+        return _res("good", "Хороший ход", "✓", "#96af8b", accuracy)
 
-    # --- CHESS.COM MISS (❌ Упущенный шанс) ---
-    # Had a big winning chance (>= 68% win prob) and let it slip significantly, without collapsing into losing
-    if before_mover >= 68.0 and after_mover >= 42.0 and (win_loss >= 11.0 or cpl >= 180):
-        return {
-            "key": "miss",
-            "label": "Упущенный шанс",
-            "symbol": "✕",
-            "badge": "✕",
-            "color": "#ef6b63",
-            "win_loss": round(win_loss, 1),
-            "accuracy": round(accuracy, 1),
-        }
+    # --- CHESS.COM MISS (✕ Упущенный шанс) ---
+    if before_mover >= 72.0 and after_mover >= 44.0 and win_loss >= 14.0:
+        return _res("miss", "Упущенный шанс", "✕", "#ef6b63", accuracy)
 
-    if win_loss <= 13.0 and cpl <= 155:
-        return {
-            "key": "inaccuracy",
-            "label": "Неточность",
-            "symbol": "?!",
-            "badge": "?!",
-            "color": "#f7c631",
-            "win_loss": round(win_loss, 1),
-            "accuracy": round(accuracy, 1),
-        }
-    if win_loss <= 22.0 and cpl <= 265:
-        return {
-            "key": "mistake",
-            "label": "Ошибка",
-            "symbol": "?",
-            "badge": "?",
-            "color": "#e58f2a",
-            "win_loss": round(win_loss, 1),
-            "accuracy": round(accuracy, 1),
-        }
-    return {
-        "key": "blunder",
-        "label": "Зевок!",
-        "symbol": "??",
-        "badge": "??",
-        "color": "#ca3431",
-        "win_loss": round(win_loss, 1),
-        "accuracy": round(accuracy, 1),
-    }
+    if win_loss <= 13.5:
+        return _res("inaccuracy", "Неточность", "?!", "#f7c631", accuracy)
+    if win_loss <= 22.0:
+        return _res("mistake", "Ошибка", "?", "#e58f2a", accuracy)
+    return _res("blunder", "Зевок!", "??", "#ca3431", accuracy)
 
 
 class StockfishService:

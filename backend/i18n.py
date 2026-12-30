@@ -15,9 +15,9 @@ CLASSIFICATION_LABELS: Dict[str, Dict[str, str]] = {
     "ru": {
         "book": "Теория",
         "brilliant": "Бриллиантовый!",
-        "great": "Отличный ход!",
+        "great": "Сильнейший ход!",
         "best": "Лучший ход",
-        "excellent": "Отлично",
+        "excellent": "Отличный ход",
         "good": "Хороший ход",
         "inaccuracy": "Неточность",
         "mistake": "Ошибка",
@@ -39,7 +39,7 @@ CLASSIFICATION_LABELS: Dict[str, Dict[str, str]] = {
     "he": {
         "book": "תיאוריה",
         "brilliant": "מבריק!",
-        "great": "מהלך מצוין!",
+        "great": "מהלך נהדר!",
         "best": "המהלך הטוב ביותר",
         "excellent": "מצוין",
         "good": "מהלך טוב",

@@ -124,7 +124,7 @@
     }
   }
 
-  function renderCoachVisual({ mood = "happy", headline = "", message = "", tip = "", cls = null, evalBadge = null, showReviewActions = false, inUniverse = false }) {
+  function renderCoachVisual({ mood = "happy", headline = "", message = "", tip = "", cls = null, evalBadge = null, showReviewActions = false, inUniverse = false, insight = null, ply = 0 }) {
     const card = document.getElementById("coachCard");
     const slot = document.getElementById("coachAvatarSlot");
     const p = (window.COACH_PERSONAS && window.COACH_PERSONAS[state.persona]) || window.COACH_PERSONAS.apple;
@@ -135,9 +135,9 @@
 
     slot.innerHTML = p.getAvatar(mood);
 
-    // Subtle persona flavor voice prepended cleanly
-    const flavorBucket = mood === "alert" ? "bad" : mood === "brilliant" ? "brilliant" : "good";
-    const flavorTxt = (p.flavor && p.flavor[state.lang] && p.flavor[state.lang][flavorBucket]) || "";
+    const rendered = typeof window.renderPersonaCommentary === "function"
+      ? window.renderPersonaCommentary(state.persona, state.lang, { mood, headline, message, tip, cls, insight, ply })
+      : { quip: "", fact: message || "", tip: tip || "" };
 
     const clsIcon = document.getElementById("coachClsIcon");
     if (clsIcon) {
@@ -154,8 +154,21 @@
     const msgEl = document.getElementById("coachMsg");
     const tipEl = document.getElementById("coachTip");
     if (headEl) headEl.textContent = headline || "";
-    if (msgEl) msgEl.innerHTML = formatRichText(flavorTxt + (message || ""));
-    if (tipEl) tipEl.innerHTML = formatRichText(tip || "");
+    if (msgEl) {
+      const qHtml = rendered.quip ? `<span class="persona-quip">${formatRichText(rendered.quip)}</span>` : "";
+      const fHtml = rendered.fact ? `<span class="persona-fact">${formatRichText(rendered.fact)}</span>` : "";
+      msgEl.innerHTML = qHtml + fHtml;
+    }
+    if (tipEl) {
+      const tipStr = (rendered.tip || "").trim();
+      if (tipStr) {
+        tipEl.innerHTML = formatRichText(tipStr);
+        tipEl.style.display = "";
+      } else {
+        tipEl.innerHTML = "";
+        tipEl.style.display = "none";
+      }
+    }
 
     const evalPill = document.getElementById("coachEvalPill");
     if (evalBadge) {
@@ -1341,16 +1354,73 @@
     document.getElementById("btnExitAnalyzer").style.display = "inline-flex";
     document.getElementById("anTitle").textContent = rep.title || "Разбор партии";
     document.getElementById("anOpeningTag").textContent = `${rep.opening.eco} ${rep.opening.name}`;
+
+    // Overall Game Rating Hero Banner
+    const grLbl = document.getElementById("anGameRatingLbl");
+    if (grLbl) grLbl.textContent = t("anGameRatingLbl");
+    const gr = rep.game_rating || {};
+    const grElo = document.getElementById("anGameElo");
+    if (grElo) grElo.textContent = gr.elo ? `~${gr.elo} ELO` : "—";
+    const grTier = document.getElementById("anGameTier");
+    if (grTier) grTier.textContent = gr.tier || "—";
+
+    const fmtSideElo = (side) => {
+      if (!side || !side.estimated_elo) return "—";
+      let html = `~${side.estimated_elo} ELO`;
+      if (side.rating_delta !== null && side.rating_delta !== undefined && side.rating_delta !== 0) {
+        const sign = side.rating_delta > 0 ? "+" : "";
+        const cls = side.rating_delta > 0 ? "pos" : "neg";
+        html += `<span class="an-elo-delta ${cls}">(${sign}${side.rating_delta})</span>`;
+      }
+      return html;
+    };
+
     document.getElementById("anWhiteAcc").textContent = `${rep.white.accuracy}%`;
-    document.getElementById("anWhiteElo").textContent = rep.white.estimated_elo ? `~${rep.white.estimated_elo} ELO` : "—";
+    document.getElementById("anWhiteElo").innerHTML = fmtSideElo(rep.white);
+    const wAcplEl = document.getElementById("anWhiteAcpl");
+    if (wAcplEl) wAcplEl.textContent = rep.white.acpl !== undefined ? `ACPL: ${rep.white.acpl}` : "";
+
     document.getElementById("anBlackAcc").textContent = `${rep.black.accuracy}%`;
-    document.getElementById("anBlackElo").textContent = rep.black.estimated_elo ? `~${rep.black.estimated_elo} ELO` : "—";
+    document.getElementById("anBlackElo").innerHTML = fmtSideElo(rep.black);
+    const bAcplEl = document.getElementById("anBlackAcpl");
+    if (bAcplEl) bAcplEl.textContent = rep.black.acpl !== undefined ? `ACPL: ${rep.black.acpl}` : "";
+
+    // Phase Quality Strip (Opening / Middlegame / Endgame)
+    const phasesBox = document.getElementById("anPhasesBox");
+    if (phasesBox && rep.phases) {
+      const gradeIcon = { star: "★", check: "✓", inacc: "?!", mistake: "?", blunder: "??", none: "—" };
+      const phMeta = [
+        ["opening", t("anPhaseOpening") || "Дебют"],
+        ["middlegame", t("anPhaseMiddlegame") || "Миттельшпиль"],
+        ["endgame", t("anPhaseEndgame") || "Эндшпиль"],
+      ];
+      phasesBox.innerHTML = phMeta
+        .map(([pk, label]) => {
+          const pd = rep.phases[pk] || {};
+          const wg = pd.white_grade || "none";
+          const bg = pd.black_grade || "none";
+          const wa = pd.white_accuracy !== null && pd.white_accuracy !== undefined ? `${Math.round(pd.white_accuracy)}%` : "—";
+          const ba = pd.black_accuracy !== null && pd.black_accuracy !== undefined ? `${Math.round(pd.black_accuracy)}%` : "—";
+          return `
+            <div class="an-phase-card">
+              <div class="an-phase-title">${label}</div>
+              <div class="an-phase-row">
+                <span class="an-phase-badge an-phase-${wg}">⬜ ${gradeIcon[wg] || "—"} ${wa}</span>
+              </div>
+              <div class="an-phase-row" style="margin-top:3px;">
+                <span class="an-phase-badge an-phase-${bg}">⬛ ${gradeIcon[bg] || "—"} ${ba}</span>
+              </div>
+            </div>`;
+        })
+        .join("");
+    }
 
     const rows = [
       ["brilliant", "!!", "#1baca6", t("clsLabels").brilliant || "Brilliant"],
       ["great", "!", "#5c8bb0", t("clsLabels").great || "Great"],
       ["best", "★", "#81b64c", t("clsLabels").best || "Best"],
       ["excellent", "✓", "#96bc4b", t("clsLabels").excellent || "Excellent"],
+      ["good", "✓", "#96af8b", t("clsLabels").good || "Good"],
       ["book", "📖", "#a88865", t("clsLabels").book || "Book"],
       ["inaccuracy", "?!", "#f7c631", t("clsLabels").inaccuracy || "Inaccuracy"],
       ["mistake", "?", "#e58f2a", t("clsLabels").mistake || "Mistake"],
@@ -1618,13 +1688,15 @@
       mood,
       headline: step.ply === 0 ? (rep.title || "Review") : `${step.classification?.label || step.san}`,
       message: step.comment,
-      tip: step.best_move_before_san && step.cp_loss >= 45
+      tip: step.tip || (step.best_move_before_san && step.cp_loss >= 45
         ? `★ ${step.best_move_before_san} — ${t("showUniverseBtn")}`
-        : "⌨️ ← →",
+        : ""),
       cls: step.classification,
       evalBadge: bw,
       showReviewActions: true,
       inUniverse: false,
+      insight: step.insight || null,
+      ply: step.ply,
     });
 
     renderSvgEvalGraph(
@@ -2123,6 +2195,8 @@
       evalBadge: g.engine?.badge || evalToBwBadge(g.engine),
       showReviewActions: false,
       inUniverse: false,
+      insight: c.insight || null,
+      ply: (g.moves || []).length,
     });
   }
 

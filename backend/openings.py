@@ -425,7 +425,145 @@ EXTRA_OPENING_PREFIXES: List[Tuple[List[str], str, str, str]] = [
     (["e2e4", "e7e5", "g1f3", "d7d6"], "C41", "Защита Филидора", "Крепкая, но слегка стеснённая защита пешки e5."),
     (["e2e4", "e7e5", "d1h5"], "C20", "Ранняя атака ферзём (попытка Детского мата)", "Осторожно! Белые хотят поставить детский мат на f7. Защити e5 конём Nc6, затем прогони ферзя ходом g6!"),
     (["e2e4", "e7e5", "f1c4", "b8c6", "d1h5"], "C20", "Угроза Детского мата!", "Внимание! Грозит мат на f7 (Qxf7#). Защищайся ходом g7-g6, одновременно прогоняя ферзя!"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "d2d4"], "C44", "Шотландская партия", "Активный центральный удар d2-d4: белые сразу вскрывают игру."),
+    (["e2e4", "e7e5", "b1c3"], "C25", "Венская партия", "Гибкое развитие коня c3 с идеей атаки через f2-f4 или слона на c4."),
+    (["e2e4", "e7e5", "g1f3", "g8f6"], "C42", "Русская партия (защита Петрова)", "Сверхнадёжная симметричная контратака на пешку e4."),
+    (["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6"], "B90", "Сицилианская защита (вариант Найдорфа)", "Острейший гроссмейстерский вариант с богатой тактической борьбой."),
+    (["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "g7g6"], "B70", "Сицилианская защита (вариант Дракона)", "Чёрные фианкеттируют слона на g7, обстреливая длинную диагональ."),
+    (["e2e4", "c7c5", "c2c3"], "B22", "Сицилианская защита (вариант Алапина)", "Практичный способ бороться за сильный пешечный центр d2-d4."),
+    (["e2e4", "e7e6", "d2d4", "d7d5"], "C00", "Французская защита", "Прочная пешечная структура e6-d5 с планом контрудара c7-c5."),
+    (["e2e4", "c7c6", "d2d4", "d7d5"], "B10", "Защита Каро-Канн", "Надёжнейший дебют, сохраняющий свободный выход белопольному слону."),
+    (["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "d7d5"], "D80", "Защита Грюнфельда", "Чёрные позволяют построить центр, чтобы тут же атаковать его фигурами."),
+    (["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7"], "E60", "Староиндийская защита", "Динамичный дебют с острой атакой на противоположных флангах."),
+    (["d2d4", "f7f5"], "A80", "Голландская защита", "Агрессивная борьба за поле e4 и ранние шансы на атаку."),
+    (["d2d4", "g8f6", "c2c4", "c7c5"], "A60", "Защита Бенони", "Острая асимметричная борьба с перевесом чёрных на ферзевом фланге."),
+    (["d2d4", "d7d5", "c2c4", "e7e6", "g1f3", "g8f6", "g2g3"], "E00", "Каталонское начало", "Тонкое позиционное давление слоном g2 вдоль большой диагонали."),
 ]
+
+# Non-book dubious trap lines (should still be detected by name, NOT given book credit)
+_NON_BOOK_PREFIXES = {
+    ("e2e4", "e7e5", "d1h5"),
+    ("e2e4", "e7e5", "f1c4", "b8c6", "d1h5"),
+}
+
+# Standard Chess.com opening book lines (UCI moves, ECO, name) used for accurate `in_book` detection
+COMMON_BOOK_LINES: List[Tuple[List[str], str, str]] = [
+    # Standard 1st/2nd move openings
+    (["e2e4", "e7e5"], "C20", "Открытый дебют"),
+    (["e2e4", "c7c5"], "B20", "Сицилианская защита"),
+    (["e2e4", "e7e6"], "C00", "Французская защита"),
+    (["e2e4", "c7c6"], "B10", "Защита Каро-Канн"),
+    (["e2e4", "d7d5"], "B01", "Скандинавская защита"),
+    (["e2e4", "d7d6"], "B07", "Защита Пирца-Уфимцева"),
+    (["e2e4", "g7g6"], "B06", "Современная защита"),
+    (["e2e4", "g8f6"], "B02", "Защита Алехина"),
+    (["d2d4", "d7d5"], "D00", "Закрытый дебют"),
+    (["d2d4", "g8f6"], "A45", "Индийский дебют"),
+    (["d2d4", "e7e6"], "A40", "Дебют ферзевой пешки"),
+    (["d2d4", "f7f5"], "A80", "Голландская защита"),
+    (["c2c4", "e7e5"], "A20", "Английское начало"),
+    (["c2c4", "g8f6"], "A15", "Английское начало"),
+    (["c2c4", "c7c5"], "A30", "Симметричный английский"),
+    (["g1f3", "d7d5"], "A06", "Дебют Рети"),
+    (["g1f3", "g8f6"], "A05", "Дебют Рети"),
+    (["g2g3", "d7d5"], "A00", "Дебют Бенко / g3"),
+    (["b2b3", "e7e5"], "A01", "Дебют Ларсена"),
+    (["f2f4", "d7d5"], "A02", "Дебют Бёрда"),
+    # Italian, Four Knights, Two Knights, Evans Gambit
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "b1c3"], "C50", "Итальянская партия (четыре коня)"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8c5"], "C50", "Итальянская партия"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "d2d3", "f8e7"], "C50", "Итальянская партия"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "f3g5", "d7d5", "e4d5", "c6a5"], "C58", "Защита двух коней"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "b2b4", "c5b4", "c2c3", "b4a5"], "C51", "Гамбит Эванса"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "c2c3", "g8f6", "d2d3", "a7a6"], "C54", "Итальянская партия (Giuoco Piano)"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "b1c3", "g8f6", "d2d3", "d7d6"], "C50", "Итальянская партия (четыре коня)"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "f8c5", "d2d3", "g8f6", "e1g1", "d7d6"], "C50", "Итальянская партия"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "b1c3", "g8f6", "f1b5", "f8b4", "e1g1", "e8g8"], "C49", "Дебют четырёх коней"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "b1c3", "g8f6", "f1c4", "f8c5"], "C47", "Дебют четырёх коней"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "b1c3", "g8f6", "d2d4", "e5d4", "f3d4", "f8b4"], "C47", "Шотландский вариант четырёх коней"),
+    # Scotch, Ruy Lopez, Vienna, Bishop, Petrov, Philidor, King's Gambit
+    (["e2e4", "e7e5", "g1f3", "b8c6", "d2d4", "e5d4", "f3d4", "g8f6", "b1c3", "f8b4"], "C45", "Шотландская партия"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "d2d4", "e5d4", "f3d4", "f8c5", "c1e3", "d8f6"], "C45", "Шотландская партия"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4", "g8f6", "e1g1", "f8e7"], "C84", "Испанская партия (закрытая)"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "g8f6", "e1g1", "f6e4"], "C67", "Берлинская защита"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "f8c5", "c2c3", "g8f6"], "C64", "Испанская партия (классическая)"),
+    (["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5c6", "d7c6"], "C68", "Испанская партия (разменный)"),
+    (["e2e4", "e7e5", "b1c3", "g8f6", "f2f4", "d7d5", "f4e5", "f6e4"], "C29", "Венский гамбит"),
+    (["e2e4", "e7e5", "b1c3", "b8c6", "f1c4", "g8f6", "d2d3"], "C26", "Венская партия"),
+    (["e2e4", "e7e5", "f1c4", "g8f6", "d2d3", "b8c6", "g1f3"], "C24", "Дебют слона"),
+    (["e2e4", "e7e5", "g1f3", "g8f6", "f3e5", "d7d6", "e5f3", "f6e4"], "C42", "Русская партия"),
+    (["e2e4", "e7e5", "g1f3", "g8f6", "b1c3", "b8c6"], "C42", "Русская партия"),
+    (["e2e4", "e7e5", "g1f3", "d7d6", "d2d4", "b8d7", "f1c4", "c7c6"], "C41", "Защита Филидора"),
+    (["e2e4", "e7e5", "g1f3", "d7d6", "d2d4", "c8g4", "d4e5", "g4f3", "d1f3"], "C41", "Защита Филидора"),
+    (["e2e4", "e7e5", "f2f4", "e5f4", "g1f3", "g7g5"], "C37", "Королевский гамбит"),
+    (["e2e4", "e7e5", "f2f4", "f8c5", "g1f3", "d7d6"], "C30", "Отказанный королевский гамбит"),
+    # Sicilian variations
+    (["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "a7a6"], "B90", "Сицилианская защита (Найдорф)"),
+    (["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "g7g6"], "B70", "Сицилианская защита (Дракон)"),
+    (["e2e4", "c7c5", "g1f3", "b8c6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "e7e5"], "B33", "Сицилианская (Свешников)"),
+    (["e2e4", "c7c5", "g1f3", "e7e6", "d2d4", "c5d4", "f3d4", "b8c6"], "B44", "Сицилианская (Тайманов)"),
+    (["e2e4", "c7c5", "g1f3", "d7d6", "d2d4", "c5d4", "f3d4", "g8f6", "b1c3", "b8c6"], "B56", "Сицилианская (классическая)"),
+    (["e2e4", "c7c5", "c2c3", "d7d5", "e4d5", "d8d5", "d2d4", "g8f6"], "B22", "Сицилианская (Алапин)"),
+    (["e2e4", "c7c5", "b1c3", "b8c6", "g2g3", "g7g6", "f1g2", "f8g7"], "B25", "Закрытая сицилианская"),
+    (["e2e4", "c7c5", "d2d4", "c5d4", "c2c3", "d4c3", "b1c3", "b8c6"], "B21", "Гамбит Смита-Морры"),
+    (["e2e4", "c7c5", "g1f3", "b8c6", "f1b5", "g7g6"], "B31", "Сицилианская (Россолимо)"),
+    # French variations
+    (["e2e4", "e7e6", "d2d4", "d7d5", "e4e5", "c7c5", "c2c3", "b8c6", "g1f3"], "C02", "Французская (закрытый вариант)"),
+    (["e2e4", "e7e6", "d2d4", "d7d5", "e4d5", "e6d5", "g1f3", "f8d6"], "C01", "Французская (разменный вариант)"),
+    (["e2e4", "e7e6", "d2d4", "d7d5", "b1c3", "g8f6", "c1g5", "f8e7"], "C11", "Французская (классическая)"),
+    (["e2e4", "e7e6", "d2d4", "d7d5", "b1c3", "f8b4", "e4e5", "c7c5"], "C17", "Французская (Винавер)"),
+    (["e2e4", "e7e6", "d2d4", "d7d5", "b1d2", "g8f6", "e4e5", "f6d7"], "C06", "Французская (Тарраш)"),
+    # Caro-Kann variations
+    (["e2e4", "c7c6", "d2d4", "d7d5", "e4e5", "c8f5", "g1f3", "e7e6"], "B12", "Каро-Канн (закрытый)"),
+    (["e2e4", "c7c6", "d2d4", "d7d5", "e4d5", "c6d5", "f1d3", "b8c6"], "B13", "Каро-Канн (разменный)"),
+    (["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "c8f5"], "B18", "Каро-Канн (классический)"),
+    (["e2e4", "c7c6", "d2d4", "d7d5", "b1c3", "d5e4", "c3e4", "g8f6"], "B15", "Каро-Канн"),
+    # Scandinavian, Pirc, Modern, Alekhine
+    (["e2e4", "d7d5", "e4d5", "d8d5", "b1c3", "d5a5", "d2d4", "g8f6"], "B01", "Скандинавская защита"),
+    (["e2e4", "d7d5", "e4d5", "g8f6", "d2d4", "f6d5", "g1f3"], "B01", "Скандинавская защита"),
+    (["e2e4", "d7d6", "d2d4", "g8f6", "b1c3", "g7g6", "g1f3", "f8g7"], "B07", "Защита Пирца-Уфимцева"),
+    (["e2e4", "g7g6", "d2d4", "f8g7", "b1c3", "d7d6"], "B06", "Современная защита"),
+    (["e2e4", "g8f6", "e4e5", "f6d5", "d2d4", "d7d6", "g1f3"], "B04", "Защита Алехина"),
+    # d4 systems: QGD, QGA, Slav, Semi-Slav, London, Jobava, Catalan
+    (["d2d4", "d7d5", "c2c4", "e7e6", "b1c3", "g8f6", "g1f3", "f8e7", "c1f4"], "D37", "Ферзевый гамбит"),
+    (["d2d4", "d7d5", "c2c4", "d5c4", "g1f3", "g8f6", "e2e3", "e7e6"], "D27", "Принятый ферзевый гамбит"),
+    (["d2d4", "d7d5", "c2c4", "c7c6", "g1f3", "g8f6", "b1c3", "e7e6"], "D43", "Полуславянская защита"),
+    (["d2d4", "d7d5", "c1f4", "g8f6", "e2e3", "c7c5", "c2c3", "b8c6"], "D02", "Лондонская система"),
+    (["d2d4", "d7d5", "b1c3", "g8f6", "c1f4", "c7c5", "e2e3"], "D01", "Лондонская система (Йобава)"),
+    (["d2d4", "d7d5", "c2c4", "e7e6", "g1f3", "g8f6", "g2g3", "f8e7", "f1g2"], "E00", "Каталонское начало"),
+    # Indian defenses & flank
+    (["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "f8g7", "e2e4", "d7d6", "g1f3", "e8g8"], "E90", "Староиндийская защита"),
+    (["d2d4", "g8f6", "c2c4", "g7g6", "b1c3", "d7d5", "c4d5", "f6d5", "e2e4", "d5c3"], "D85", "Защита Грюнфельда"),
+    (["d2d4", "g8f6", "c2c4", "e7e6", "b1c3", "f8b4", "e2e3", "e8g8", "g1f3", "d7d5"], "E53", "Защита Нимцовича"),
+    (["d2d4", "g8f6", "c2c4", "e7e6", "g1f3", "b7b6", "g2g3", "c8b7"], "E15", "Новоиндийская защита"),
+    (["d2d4", "g8f6", "c2c4", "c7c5", "d4d5", "e7e6", "b1c3", "e6d5", "c4d5", "d7d6"], "A70", "Модерн-Бенони"),
+    (["d2d4", "f7f5", "g2g3", "g8f6", "f1g2", "e7e6", "g1f3"], "A81", "Голландская защита"),
+    (["c2c4", "e7e5", "b1c3", "g8f6", "g1f3", "b8c6", "g2g3"], "A28", "Английское начало"),
+    (["c2c4", "c7c5", "g1f3", "g8f6", "b1c3", "b8c6", "g2g3"], "A35", "Симметричное английское начало"),
+    (["g1f3", "d7d5", "c2c4", "d5c4", "e2e3", "g8f6", "f1c4"], "A09", "Дебют Рети"),
+]
+
+
+def _is_in_book_prefix(move_history_uci: List[str]) -> bool:
+    """Return True if the played moves (1..14 plies) match any genuine opening book prefix."""
+    ply = len(move_history_uci)
+    if ply == 0 or ply > 14:
+        return False
+    key = tuple(move_history_uci)
+    if key in _NON_BOOK_PREFIXES:
+        return False
+    for line in OPENING_REPERTOIRE:
+        if ply <= len(line.moves_uci) and move_history_uci == line.moves_uci[:ply]:
+            return True
+    for prefix, _, _, _ in EXTRA_OPENING_PREFIXES:
+        if tuple(prefix) in _NON_BOOK_PREFIXES:
+            continue
+        if ply <= len(prefix) and move_history_uci == prefix[:ply]:
+            return True
+    for line_uci, _, _ in COMMON_BOOK_LINES:
+        if ply <= len(line_uci) and move_history_uci == line_uci[:ply]:
+            return True
+    return False
 
 
 def detect_opening(move_history_uci: List[str]) -> Dict:
@@ -453,6 +591,20 @@ def detect_opening(move_history_uci: List[str]) -> Dict:
                 best_extra_len = len(prefix)
                 best_extra = (eco, name, desc)
 
+    # Also check broad common book lines for accurate opening naming
+    best_common = None
+    best_common_len = 0
+    for line_uci, eco, name in COMMON_BOOK_LINES:
+        match_len = 0
+        for a, b in zip(move_history_uci, line_uci):
+            if a == b:
+                match_len += 1
+            else:
+                break
+        if match_len > best_common_len and match_len >= 2:
+            best_common_len = match_len
+            best_common = (eco, name)
+
     # Collect matching book next moves across all repertoire lines
     ply = len(move_history_uci)
     book_next_moves: List[Dict] = []
@@ -469,7 +621,9 @@ def detect_opening(move_history_uci: List[str]) -> Dict:
                     "note": line.move_notes.get(ply, "Сильный теоретический ход."),
                 })
 
-    if best_extra and best_extra_len >= best_match_len:
+    exact_in_book = _is_in_book_prefix(move_history_uci)
+
+    if best_extra and best_extra_len >= best_match_len and best_extra_len >= best_common_len:
         eco, name, desc = best_extra
         return {
             "detected": True,
@@ -484,16 +638,12 @@ def detect_opening(move_history_uci: List[str]) -> Dict:
                 "Сделай рокировку в первые 8–10 ходов"
             ],
             "traps": ["Проверяй защищённость пешек f2/f7 и центральных полей."],
-            "in_book": len(book_next_moves) > 0,
+            "in_book": exact_in_book,
             "book_next_moves": book_next_moves,
             "matched_plies": best_extra_len,
         }
 
-    if best_line:
-        in_book = (
-            ply <= len(best_line.moves_uci)
-            and move_history_uci == best_line.moves_uci[:ply]
-        )
+    if best_line and best_match_len >= best_common_len:
         return {
             "detected": True,
             "id": best_line.id,
@@ -502,9 +652,29 @@ def detect_opening(move_history_uci: List[str]) -> Dict:
             "summary": best_line.summary,
             "key_ideas": best_line.key_ideas,
             "traps": best_line.traps,
-            "in_book": in_book,
+            "in_book": exact_in_book,
             "book_next_moves": book_next_moves,
             "matched_plies": best_match_len,
+        }
+
+    if best_common:
+        eco, name = best_common
+        return {
+            "detected": True,
+            "id": None,
+            "eco": eco,
+            "name": name,
+            "summary": "Классическая дебютная линия с борьбой за центр и гармоничным развитием фигур.",
+            "key_ideas": [
+                "Контролируй центр (e4, d4, e5, d5)",
+                "Выводи коней и слонов раньше ферзя",
+                "Обеспечь безопасность короля рокировкой",
+                "Подключай ладьи к открытым линиям"
+            ],
+            "traps": ["Следи за тактическими ударами и незащищёнными фигурами."],
+            "in_book": exact_in_book,
+            "book_next_moves": book_next_moves,
+            "matched_plies": best_common_len,
         }
 
     return {
@@ -524,7 +694,7 @@ def detect_opening(move_history_uci: List[str]) -> Dict:
             "Соедини ладьи и не ходи одной фигурой дважды без причины"
         ],
         "traps": ["Всегда проверяй: не осталась ли какая-нибудь фигура без защиты?"],
-        "in_book": len(book_next_moves) > 0,
+        "in_book": exact_in_book,
         "book_next_moves": book_next_moves,
         "matched_plies": 0,
     }

@@ -20,6 +20,7 @@ def generate_coach_commentary(
     is_player_turn: bool,
     last_mover_was_player: bool,
     lang: str = "ru",
+    last_move_insight: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     s = COACH_STRINGS[norm_lang(lang)]
     mood = "happy"
@@ -27,15 +28,37 @@ def generate_coach_commentary(
     message = ""
     tip = ""
     can_retry = False
+    insight_out: Optional[Dict[str, Any]] = last_move_insight
 
     if board.is_game_over():
         outcome = board.outcome()
         if outcome and outcome.winner == player_color:
-            return {"mood": "brilliant", "headline": s["win_head"], "message": s["win_msg"], "tip": s["win_tip"], "can_retry": False}
+            return {
+                "mood": "brilliant",
+                "headline": s["win_head"],
+                "message": s["win_msg"],
+                "tip": s["win_tip"],
+                "can_retry": False,
+                "insight": {"voice_bucket": "game_over_win", "fact_text": s["win_msg"], "tip_text": s["win_tip"]},
+            }
         elif outcome and outcome.winner is not None:
-            return {"mood": "alert", "headline": s["loss_head"], "message": s["loss_msg"], "tip": s["loss_tip"], "can_retry": False}
+            return {
+                "mood": "alert",
+                "headline": s["loss_head"],
+                "message": s["loss_msg"],
+                "tip": s["loss_tip"],
+                "can_retry": False,
+                "insight": {"voice_bucket": "game_over_loss", "fact_text": s["loss_msg"], "tip_text": s["loss_tip"]},
+            }
         else:
-            return {"mood": "happy", "headline": s["draw_head"], "message": s["draw_msg"], "tip": s["draw_tip"], "can_retry": False}
+            return {
+                "mood": "happy",
+                "headline": s["draw_head"],
+                "message": s["draw_msg"],
+                "tip": s["draw_tip"],
+                "can_retry": False,
+                "insight": {"voice_bucket": "game_over_draw", "fact_text": s["draw_msg"], "tip_text": s["draw_tip"]},
+            }
 
     if last_mover_was_player and last_move_classification:
         key = last_move_classification["key"]
@@ -61,6 +84,11 @@ def generate_coach_commentary(
             mood = "happy"
             headline = s["good_head"].format(san=last_move_san)
             message = s["good_msg"]
+        elif key == "miss":
+            mood = "alert"
+            headline = f"{last_move_classification.get('label', 'Miss')}: {last_move_san} (✕)"
+            message = s["mistake_msg"].format(san=last_move_san, best_hint=best_hint)
+            can_retry = True
         elif key == "inaccuracy":
             mood = "alert"
             headline = s["inacc_head"].format(san=last_move_san)
@@ -77,6 +105,12 @@ def generate_coach_commentary(
             message = s["blunder_msg"].format(san=last_move_san, best_hint=best_hint)
             can_retry = True
 
+        # Replace generic boilerplate with concrete board-aware insight when available!
+        if last_move_insight and last_move_insight.get("fact_text"):
+            message = last_move_insight["fact_text"]
+        if last_move_insight and last_move_insight.get("tip_text"):
+            tip = last_move_insight["tip_text"]
+
     if is_player_turn:
         risk = int(round(applenet_pred.get("combined_risk_pct", applenet_pred.get("blunder_risk_pct", 20.0))))
         if not message:
@@ -84,8 +118,10 @@ def generate_coach_commentary(
             if risk >= 55:
                 mood = "alert"
                 message = s["sharp_pos"].format(risk=risk)
+                insight_out = {"voice_bucket": "turn_sharp", "fact_text": message, "tip_text": s["default_tip"]}
             else:
                 message = s["calm_pos"]
+                insight_out = {"voice_bucket": "turn_calm", "fact_text": message, "tip_text": s["default_tip"]}
         if not tip:
             tip = s["default_tip"]
 
@@ -95,6 +131,7 @@ def generate_coach_commentary(
         "message": message,
         "tip": tip,
         "can_retry": can_retry,
+        "insight": insight_out,
     }
 
 

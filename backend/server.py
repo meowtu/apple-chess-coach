@@ -24,6 +24,7 @@ from .engine_service import StockfishService, classify_move
 from .future_sim import simulate_future_branch
 from .game_analyzer import analyze_moves_uci, parse_multi_pgn, parse_pgn_to_uci
 from .i18n import COACH_STRINGS, PIECE_NAMES, localize_classification, norm_lang
+from .move_insights import extract_move_insight
 from .openings import detect_opening, get_opening_by_id, list_repertoire
 from .storage import Storage
 from .threat_radar import PIECE_NAMES_ACC_RU, PIECE_NAMES_RU, PIECE_VALUES, analyze_threats
@@ -305,6 +306,7 @@ def _build_state_response(
     last_mover_was_player: bool = False,
     drill_feedback: Optional[Dict[str, Any]] = None,
     rollback_info: Optional[Dict[str, Any]] = None,
+    last_player_insight: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     board = session.board
     uci_history = [m["uci"] for m in session.move_records]
@@ -375,6 +377,7 @@ def _build_state_response(
             is_player_turn=is_player_turn,
             last_mover_was_player=last_mover_was_player,
             lang=session.lang,
+            last_move_insight=last_player_insight,
         )
 
     _save_finished_game_if_needed(opening_info)
@@ -729,6 +732,11 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
     best_before_uci = before_eval.get("best_move_uci")
     best_before_san = before_eval.get("best_move_san")
     second_win = before_eval["lines"][1]["win_percent"] if len(before_eval.get("lines", [])) >= 2 else None
+    same_depth_win_pct = None
+    for ln in before_eval.get("lines", []):
+        if ln.get("uci") == mv.uci():
+            same_depth_win_pct = ln.get("win_percent")
+            break
 
     player_is_capture = board.is_capture(mv)
     player_is_castling = board.is_castling(mv)
@@ -768,11 +776,36 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
         mover_color=session.player_color,
         best_uci=best_before_uci,
         second_best_win_pct=second_win,
-        in_book=opening_after_player.get("in_book", False) and len(uci_hist_after_player) <= 12,
+        in_book=opening_after_player.get("in_book", False) and len(uci_hist_after_player) <= 14,
         opponent_capture_still_winning=opponent_capture_still_winning,
         cp_loss=cp_loss,
+        before_mate=before_eval.get("mate"),
+        after_mate=after_player_eval.get("mate"),
+        same_depth_win_pct=same_depth_win_pct,
     )
     classification = localize_classification(classification, session.lang)
+
+    cls_key = classification["key"]
+    is_error_cls = cls_key in ("inaccuracy", "mistake", "miss", "blunder")
+    ref_uci_p = after_player_eval.get("best_move_uci") if is_error_cls else None
+    ref_san_p = after_player_eval.get("best_move_san") if is_error_cls else None
+
+    player_insight = extract_move_insight(
+        board_before=board_before,
+        played_move=mv,
+        board_after=board,
+        played_san=player_san,
+        best_uci=best_before_uci,
+        best_san=best_before_san,
+        refutation_uci=ref_uci_p,
+        refutation_san=ref_san_p,
+        cls=classification,
+        cp_loss=cp_loss,
+        before_eval=before_eval,
+        after_eval=after_player_eval,
+        opening_info=opening_after_player,
+        lang=session.lang,
+    )
 
     # Always learn from this decision in AppleNet & SQLite!
     threats_after_player = analyze_threats(board, for_color=session.player_color)
@@ -783,7 +816,6 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
         in_book=opening_after_player.get("in_book", False),
     )
 
-    cls_key = classification["key"]
     blunder_label = (
         1.0 if (cp_loss >= 200 or cls_key == "blunder")
         else 0.80 if (cp_loss >= 100 or cls_key == "mistake")
@@ -822,9 +854,12 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
     )
 
     # ---------- AUTO-ROLLBACK IF ERROR > 1.0 ADVANTAGE ----------
-    # Trigger whenever cp_loss > 100 (more than 1.0 pawn advantage lost) or walked into mate,
-    # provided auto_rollback is enabled and player didn't play the #1 best move.
-    is_big_error = (cp_loss > 100 or walked_into_mate) and (mv.uci() != best_before_uci)
+    # Never roll back moves classified as book/best/excellent/good (e.g. M+3->M+5 or +8->+5.5).
+    is_big_error = (
+        (cp_loss > 100 or walked_into_mate)
+        and (mv.uci() != best_before_uci)
+        and (cls_key in ("inaccuracy", "mistake", "miss", "blunder"))
+    )
     if session.auto_rollback and is_big_error:
         session.rollback_count += 1
         cs = COACH_STRINGS[session.lang]
@@ -878,6 +913,8 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
         )
 
         loss_str = cs["mate_word"] if walked_into_mate else f"-{min(9.9, cp_loss / 100.0):.1f}"
+        rb_insight = dict(player_insight)
+        rb_insight["voice_bucket"] = "rollback"
         rollback_info = {
             "rolled_back": True,
             "board_before_fen": board.fen(),
@@ -900,13 +937,14 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
             "override_coach": {
                 "mood": "alert",
                 "headline": cs["rollback_head"].format(san=player_san, loss=loss_str),
-                "message": cs["rollback_msg"].format(why="; ".join(why_parts), best=best_before_san or ""),
-                "tip": cs["rollback_tip"].format(caution=cautions[0]),
+                "message": player_insight.get("fact_text") or cs["rollback_msg"].format(why="; ".join(why_parts), best=best_before_san or ""),
+                "tip": player_insight.get("tip_text") or cs["rollback_tip"].format(caution=cautions[0]),
                 "can_retry": False,
+                "insight": rb_insight,
             },
         }
 
-        return _build_state_response(rollback_info=rollback_info)
+        return _build_state_response(rollback_info=rollback_info, last_player_insight=rb_insight)
 
     # ---------- Move Accepted! Commit & Let Bot Respond ----------
     ply_player = len(session.move_records) + 1
@@ -930,6 +968,7 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
         "best_move_before_uci": best_before_uci,
         "best_move_before_san": best_before_san,
         "cp_loss": cp_loss,
+        "insight": player_insight,
     }
     session.move_records.append(player_move_meta)
     session.eval_history.append({
@@ -970,6 +1009,7 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
                 best_move_before_san=best_before_san,
                 last_mover_was_player=True,
                 rollback_info=None,
+                last_player_insight=player_insight,
             )
             bot_ev_badge = state["engine"]["badge"]
             bot_move_meta["eval_after"] = {
@@ -997,6 +1037,7 @@ def make_move(req: MoveRequest) -> Dict[str, Any]:
         best_move_before_san=best_before_san,
         last_mover_was_player=True,
         rollback_info=None,
+        last_player_insight=player_insight,
     )
     state["turn_animation"] = {
         "player_move": player_move_meta,
@@ -1083,10 +1124,10 @@ def analyze_current_game() -> Dict[str, Any]:
         engine_service,
         moves_uci,
         initial_fen=session.initial_fen,
-        depth=11,
+        depth=12,
         lang=session.lang,
-        white_elo_hint=session.bot_elo if session.player_color == chess.BLACK else None,
-        black_elo_hint=session.bot_elo if session.player_color == chess.WHITE else None,
+        white_elo_hint=None,
+        black_elo_hint=None,
         result_str=session.board.result() if session.board.is_game_over() else "*",
     )
     report["title"] = f"Bot {session.bot_elo} ELO"
@@ -1100,17 +1141,14 @@ def analyze_pgn(req: AnalyzePgnRequest) -> Dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     use_lang = norm_lang(req.lang) if req.lang else session.lang
-    # Extract ELO headers if present in PGN
-    import io as _io, chess.pgn as _pgn
-    g0 = _pgn.read_game(_io.StringIO(req.pgn))
-    w_elo = _safe_int(g0.headers.get("WhiteElo")) if g0 else None
-    b_elo = _safe_int(g0.headers.get("BlackElo")) if g0 else None
     h = parsed["headers"]
+    w_elo = _safe_int(h.get("white_elo"))
+    b_elo = _safe_int(h.get("black_elo"))
     report = analyze_moves_uci(
         engine_service,
         parsed["moves_uci"],
         initial_fen=parsed["initial_fen"],
-        depth=11,
+        depth=12,
         lang=use_lang,
         white_elo_hint=w_elo,
         black_elo_hint=b_elo,
@@ -1131,7 +1169,7 @@ def analyze_saved_game(game_id: int) -> Dict[str, Any]:
     report = analyze_moves_uci(
         engine_service,
         moves_uci,
-        depth=11,
+        depth=12,
         lang=session.lang,
         result_str=gm.get("result", "*"),
     )
@@ -1235,7 +1273,7 @@ def analyze_imported_game(index: int) -> Dict[str, Any]:
         engine_service,
         gm["moves_uci"],
         initial_fen=gm.get("initial_fen", chess.STARTING_FEN),
-        depth=11,
+        depth=12,
         lang=session.lang,
         white_elo_hint=_safe_int(gm.get("white_elo")),
         black_elo_hint=_safe_int(gm.get("black_elo")),
