@@ -214,7 +214,7 @@
         return "Stockfish WASM";
       });
 
-      pyWorker = new Worker("./static/pyodide_worker.js?v=2");
+      pyWorker = new Worker("./static/pyodide_worker.js?v=6");
 
       const pyReady = new Promise((resolve, reject) => {
         pyWorker.onmessage = async (e) => {

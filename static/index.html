@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./static/assets/coach-apple-happy.jpg" />
   <title>Apple Chess Coach — Stockfish 19 NNUE</title>
-  <link rel="stylesheet" href="./static/styles.css?v=3" />
+  <link rel="stylesheet" href="./static/styles.css?v=6" />
 </head>
 <body>
   <!-- Top Header -->
@@ -345,24 +345,39 @@
 
         <!-- Analyzer Results Container -->
         <div id="analyzerResults" style="display:none; flex-direction:column; gap:10px;">
-          <!-- Accuracy & Performance Rating -->
+          <!-- Accuracy, Estimated Game Rating & Phase Quality -->
           <div class="card">
             <div class="card-title">
               <span id="anTitle">Отчёт по партии</span>
               <span class="eco-tag" id="anOpeningTag">C50</span>
             </div>
+
+            <!-- Overall Game Rating Hero Banner -->
+            <div class="an-game-rating-banner" id="anGameRatingBox">
+              <span class="an-game-rating-lbl" id="anGameRatingLbl">🏆 Оценочный уровень партии</span>
+              <div class="an-game-rating-val">
+                <span class="an-game-elo-num" id="anGameElo">~— ELO</span>
+                <span class="an-game-tier-pill" id="anGameTier">—</span>
+              </div>
+            </div>
+
             <div class="an-summary-grid">
               <div class="an-side-box an-white-box">
                 <div style="font-size:11px; opacity:0.75;">⬜ Белые</div>
                 <div class="an-acc-num" id="anWhiteAcc">—%</div>
-                <div style="font-size:11px; font-weight:700;" id="anWhiteElo">~— ELO</div>
+                <div class="an-elo-pill" id="anWhiteElo">~— ELO</div>
+                <div class="an-acpl-sub" id="anWhiteAcpl">ACPL: —</div>
               </div>
               <div class="an-side-box an-black-box">
                 <div style="font-size:11px; opacity:0.75;">⬛ Чёрные</div>
                 <div class="an-acc-num" id="anBlackAcc">—%</div>
-                <div style="font-size:11px; font-weight:700;" id="anBlackElo">~— ELO</div>
+                <div class="an-elo-pill" id="anBlackElo">~— ELO</div>
+                <div class="an-acpl-sub" id="anBlackAcpl">ACPL: —</div>
               </div>
             </div>
+
+            <!-- Phase Quality Strip (Opening / Middlegame / Endgame) -->
+            <div class="an-phases-grid" id="anPhasesBox"></div>
 
             <!-- Move Quality Breakdown Table -->
             <div class="an-breakdown" id="anBreakdown"></div>
@@ -549,10 +564,10 @@
     </div>
   </div>
 
-  <script src="./static/i18n.js"></script>
-  <script src="./static/personas.js"></script>
+  <script src="./static/i18n.js?v=6"></script>
+  <script src="./static/personas.js?v=5"></script>
   <script src="./static/pieces.js"></script>
-  <script src="./static/web_runtime.js?v=3"></script>
-  <script src="./static/app.js?v=4"></script>
+  <script src="./static/web_runtime.js?v=6"></script>
+  <script src="./static/app.js?v=7"></script>
 </body>
 </html>

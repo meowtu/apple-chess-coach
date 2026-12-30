@@ -379,7 +379,7 @@ browser_engine = BrowserStockfishService()
 srv.engine_service = browser_engine
 
 
-async def _warm_game_timeline(moves_uci, initial_fen=chess.STARTING_FEN, depth=10):
+async def _warm_game_timeline(moves_uci, initial_fen=chess.STARTING_FEN, depth=12):
     b = chess.Board(initial_fen)
     fens = [b.fen()]
     valid = []
@@ -398,7 +398,11 @@ async def _warm_game_timeline(moves_uci, initial_fen=chess.STARTING_FEN, depth=1
     for idx, f in enumerate(fens):
         if idx % 3 == 0 or idx == total - 1:
             js.js_status(f"⚡ Stockfish анализирует позицию {idx + 1} / {total}...")
-        await browser_engine.warm(chess.Board(f), depth=depth, movetime=95, multipv=2, include_null_threat=False)
+        fb = chess.Board(f)
+        if fb.legal_moves.count() <= 1:
+            await browser_engine.warm(fb, depth=depth, movetime=30, multipv=1, include_null_threat=False)
+        else:
+            await browser_engine.warm(fb, depth=depth, movetime=110, multipv=3, include_null_threat=False)
 
 
 async def dispatch_api(url: str, method: str, body_json: str, sid: str, public_url: str):
@@ -663,7 +667,7 @@ self.onmessage = async (e) => {
       await pyodide.loadPackage(["numpy", "sqlite3"]);
 
       self.postMessage({ type: "status", text: "📦 Распаковываю Apple Chess Coach + веса нейросети..." });
-      const bundleResp = await fetch(msg.baseUrl + "static/vendor/app_bundle.zip");
+      const bundleResp = await fetch(msg.baseUrl + "static/vendor/app_bundle.zip?v=6");
       if (!bundleResp.ok) throw new Error(`Bundle HTTP ${bundleResp.status}`);
       const buf = await bundleResp.arrayBuffer();
       pyodide.FS.mkdirTree("/app");
