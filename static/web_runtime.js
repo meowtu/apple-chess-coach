@@ -138,7 +138,8 @@
             const idx = mMatch ? parseInt(mMatch[1], 10) : 1;
             const isBound = line.includes(" upperbound") || line.includes(" lowerbound");
             const prev = byMpv.get(idx);
-            if (prev && isBound && prev.depth >= infoDepth) return;
+            if (isBound && prev && !prev.isBound) return;
+            if (prev && prev.depth > infoDepth && !prev.isBound) return;
 
             const rawVal = parseInt(sMatch[2], 10);
             const signedWhite = isBlackTurn ? -rawVal : rawVal;
@@ -153,6 +154,7 @@
               cp: cpWhite,
               mate: mateWhite,
               pv_uci: pvMoves,
+              isBound,
             });
           }
         );
@@ -214,7 +216,7 @@
         return "Stockfish WASM";
       });
 
-      pyWorker = new Worker("./static/pyodide_worker.js?v=6");
+      pyWorker = new Worker("./static/pyodide_worker.js?v=9");
 
       const pyReady = new Promise((resolve, reject) => {
         pyWorker.onmessage = async (e) => {

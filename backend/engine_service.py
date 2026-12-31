@@ -12,6 +12,8 @@ from typing import Any, Dict, List, Optional, Tuple
 import chess
 import chess.engine
 
+from .rating_model import calibrated_move_accuracy
+
 
 def resolve_engine_binary() -> Path:
     """Locate bundled Stockfish 19 binary across macOS, Windows, Linux cloud, and PyInstaller."""
@@ -235,19 +237,22 @@ def classify_move(
     elif same_depth_win_pct is not None:
         sd_mover = same_depth_win_pct if mover_color == chess.WHITE else (100.0 - same_depth_win_pct)
         sd_loss = max(0.0, before_mover - sd_mover)
-        # Dampen horizon noise when the move was already evaluated in the same-depth MultiPV search
-        if raw_win_loss - sd_loss <= 18.0:
+        # Dampen only small NNUE horizon jitter (<= 3.5% win% drop), never real refutations
+        if raw_win_loss - sd_loss <= 3.5:
             win_loss = min(raw_win_loss, sd_loss)
         else:
             win_loss = raw_win_loss
     else:
         win_loss = raw_win_loss
 
-    # Lichess / CAPS2 expected-points accuracy curve (no raw cp_loss double punishment)
-    if is_best:
-        accuracy = 100.0
-    else:
-        accuracy = round(max(0.0, min(99.5, 103.1668 * math.exp(-0.04354 * win_loss) - 3.1669)), 1)
+    # Empirically calibrated CAPS2 per-move accuracy curve (trained vs official Chess.com CAPS2)
+    accuracy = calibrated_move_accuracy(
+        win_loss=win_loss,
+        cp_loss=int(cp_loss or 0),
+        is_best=is_best,
+        is_book=False,
+        is_forced=legal_count <= 1,
+    )
 
     # Compute mate states from mover's perspective
     sign_m = 1 if mover_color == chess.WHITE else -1
@@ -270,7 +275,7 @@ def classify_move(
         }
 
     # --- BOOK (📖) ---
-    if in_book and win_loss <= 4.5 and not (not enemy_had_mate and enemy_has_mate):
+    if in_book and win_loss <= 4.0 and not (not enemy_had_mate and enemy_has_mate):
         return _res("book", "Теория", "📖", "#a88865", 100.0)
 
     # --- EXPLICIT MATE TRANSITIONS ---
@@ -291,11 +296,13 @@ def classify_move(
         return _res("blunder", "Зевок!", "??", "#ca3431", 10.0)
 
     if not enemy_had_mate and enemy_has_mate:
-        if before_mover >= 22.0:
+        if before_mover >= 18.0:
             return _res("blunder", "Зевок!", "??", "#ca3431", 5.0)
-        if before_mover >= 10.0 and abs(am_m) <= 3:
-            return _res("mistake", "Ошибка", "?", "#e58f2a", 32.0)
-        return _res("good", "Хороший ход", "✓", "#96af8b", 75.0)
+        if abs(am_m) <= 3 and before_mover >= 3.5:
+            return _res("blunder", "Зевок!", "??", "#ca3431", 10.0)
+        if abs(am_m) <= 6 and before_mover >= 2.5:
+            return _res("mistake", "Ошибка", "?", "#e58f2a", 28.0)
+        return _res("inaccuracy", "Неточность", "?!", "#f7c631", 52.0)
 
     if enemy_had_mate and enemy_has_mate:
         if is_best:
@@ -310,13 +317,12 @@ def classify_move(
     # --- STRICT CHESS.COM BRILLIANT (!!) CHECK ---
     genuine_sac = False
     if (
-        board_before.fullmove_number >= 5
+        board_before.fullmove_number >= 4
         and legal_count >= 3
         and not board_before.is_check()
-        and (is_best or win_loss <= 1.5)
-        and before_mover < 92.0
-        and after_mover >= 55.0
-        and gap_over_second >= 5.0
+        and (is_best or win_loss <= 2.0)
+        and before_mover < 96.0
+        and after_mover >= 48.0
         and opponent_capture_still_winning
     ):
         genuine_sac = is_genuine_sacrifice(board_before, move, board_after, mover_color)
@@ -379,7 +385,7 @@ class StockfishService:
         if not self.binary_path.exists():
             raise FileNotFoundError(f"Stockfish binary not found at {self.binary_path}")
         self._engine = chess.engine.SimpleEngine.popen_uci(str(self.binary_path))
-        self._engine.configure({"Threads": 2, "Hash": 64})
+        self._engine.configure({"Threads": 1, "Hash": 64})
         self.engine_name = self._engine.id.get("name", "Stockfish 19 NNUE")
 
     def _ensure_engine(self) -> chess.engine.SimpleEngine:
@@ -404,6 +410,7 @@ class StockfishService:
         multipv: int = 3,
         include_null_threat: bool = True,
         pv_len: int = 6,
+        game_token: Any = None,
     ) -> Dict[str, Any]:
         """Full Stockfish NNUE evaluation with MultiPV lines and optional null-move threat detection."""
         if board.is_game_over():
@@ -431,7 +438,7 @@ class StockfishService:
             engine = self._ensure_engine()
             engine.configure({"UCI_LimitStrength": False, "Skill Level": 20})
             limit = chess.engine.Limit(depth=depth, time=time_limit)
-            infos = engine.analyse(board, limit, multipv=multipv)
+            infos = engine.analyse(board, limit, multipv=multipv, game=game_token)
             if not isinstance(infos, list):
                 infos = [infos]
 
@@ -477,6 +484,7 @@ class StockfishService:
                         threat_info = engine.analyse(
                             null_board,
                             chess.engine.Limit(depth=9, time=0.07),
+                            game=game_token,
                         )
                         tpv = threat_info.get("pv", [])
                         if tpv:

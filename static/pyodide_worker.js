@@ -313,7 +313,7 @@ class BrowserStockfishService:
     def close(self):
         pass
 
-    def analyze_position(self, board: chess.Board, depth=13, time_limit=0.22, multipv=3, include_null_threat=True, pv_len=6):
+    def analyze_position(self, board: chess.Board, depth=13, time_limit=0.22, multipv=3, include_null_threat=True, pv_len=6, game_token=None):
         if board.is_game_over():
             outcome = board.outcome()
             if outcome and outcome.winner == chess.WHITE:
@@ -402,7 +402,7 @@ async def _warm_game_timeline(moves_uci, initial_fen=chess.STARTING_FEN, depth=1
         if fb.legal_moves.count() <= 1:
             await browser_engine.warm(fb, depth=depth, movetime=30, multipv=1, include_null_threat=False)
         else:
-            await browser_engine.warm(fb, depth=depth, movetime=110, multipv=3, include_null_threat=False)
+            await browser_engine.warm(fb, depth=depth, movetime=650, multipv=3, include_null_threat=False)
 
 
 async def dispatch_api(url: str, method: str, body_json: str, sid: str, public_url: str):
@@ -558,13 +558,13 @@ async def dispatch_api(url: str, method: str, body_json: str, sid: str, public_u
 
         if url == "/api/analyze/current":
             moves_uci = [m["uci"] for m in sess.move_records]
-            await _warm_game_timeline(moves_uci, sess.initial_fen, depth=10)
+            await _warm_game_timeline(moves_uci, sess.initial_fen, depth=12)
             return json.dumps(srv.analyze_current_game(), ensure_ascii=False)
 
         if url == "/api/analyze/pgn":
             req = srv.AnalyzePgnRequest(**body)
             parsed = parse_pgn_to_uci(req.pgn)
-            await _warm_game_timeline(parsed["moves_uci"], parsed["initial_fen"], depth=10)
+            await _warm_game_timeline(parsed["moves_uci"], parsed["initial_fen"], depth=12)
             return json.dumps(srv.analyze_pgn(req), ensure_ascii=False)
 
         if url.startswith("/api/analyze/saved/"):
@@ -572,7 +572,7 @@ async def dispatch_api(url: str, method: str, body_json: str, sid: str, public_u
             gm = srv.storage.get_game_by_id(gid)
             if gm:
                 moves_uci = [m["uci"] for m in gm.get("moves", []) if m.get("uci")]
-                await _warm_game_timeline(moves_uci, chess.STARTING_FEN, depth=10)
+                await _warm_game_timeline(moves_uci, chess.STARTING_FEN, depth=12)
             return json.dumps(srv.analyze_saved_game(gid), ensure_ascii=False)
 
         if url.startswith("/api/analyze/imported/"):
@@ -580,7 +580,7 @@ async def dispatch_api(url: str, method: str, body_json: str, sid: str, public_u
             cache = srv._get_imported_cache()
             if 0 <= idx < len(cache):
                 gm = cache[idx]
-                await _warm_game_timeline(gm["moves_uci"], gm.get("initial_fen", chess.STARTING_FEN), depth=10)
+                await _warm_game_timeline(gm["moves_uci"], gm.get("initial_fen", chess.STARTING_FEN), depth=12)
             return json.dumps(srv.analyze_imported_game(idx), ensure_ascii=False)
 
         if url == "/api/analyze/universe":
@@ -667,7 +667,7 @@ self.onmessage = async (e) => {
       await pyodide.loadPackage(["numpy", "sqlite3"]);
 
       self.postMessage({ type: "status", text: "📦 Распаковываю Apple Chess Coach + веса нейросети..." });
-      const bundleResp = await fetch(msg.baseUrl + "static/vendor/app_bundle.zip?v=6");
+      const bundleResp = await fetch(msg.baseUrl + "static/vendor/app_bundle.zip?v=7");
       if (!bundleResp.ok) throw new Error(`Bundle HTTP ${bundleResp.status}`);
       const buf = await bundleResp.arrayBuffer();
       pyodide.FS.mkdirTree("/app");
