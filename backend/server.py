@@ -7,8 +7,10 @@ import contextvars
 import io
 import json
 import math
+import time
 import urllib.request
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 import chess
@@ -1131,6 +1133,12 @@ def analyze_current_game() -> Dict[str, Any]:
         result_str=session.board.result() if session.board.is_game_over() else "*",
     )
     report["title"] = f"Bot {session.bot_elo} ELO"
+    report["players"] = {
+        "white": "Ты" if session.player_color == chess.WHITE else f"Bot {session.bot_elo}",
+        "black": "Ты" if session.player_color == chess.BLACK else f"Bot {session.bot_elo}",
+        "white_elo": None if session.player_color == chess.WHITE else session.bot_elo,
+        "black_elo": None if session.player_color == chess.BLACK else session.bot_elo,
+    }
     return report
 
 
@@ -1155,6 +1163,12 @@ def analyze_pgn(req: AnalyzePgnRequest) -> Dict[str, Any]:
         result_str=h.get("result", "*"),
     )
     report["title"] = f"{h['white']} vs {h['black']} ({h['result']})"
+    report["players"] = {
+        "white": h.get("white", "White"),
+        "black": h.get("black", "Black"),
+        "white_elo": w_elo,
+        "black_elo": b_elo,
+    }
     return report
 
 
@@ -1174,6 +1188,14 @@ def analyze_saved_game(game_id: int) -> Dict[str, Any]:
         result_str=gm.get("result", "*"),
     )
     report["title"] = f"{gm.get('opening_name', 'Game')} ({gm.get('result')}, Bot {gm.get('bot_elo')} ELO)"
+    p_col = (gm.get("player_color") or "white").lower()
+    b_elo = _safe_int(gm.get("bot_elo"))
+    report["players"] = {
+        "white": "Ты" if p_col == "white" else f"Bot {b_elo or ''}".strip(),
+        "black": "Ты" if p_col == "black" else f"Bot {b_elo or ''}".strip(),
+        "white_elo": None if p_col == "white" else b_elo,
+        "black_elo": None if p_col == "black" else b_elo,
+    }
     return report
 
 
@@ -1224,37 +1246,81 @@ def fetch_chesscom_user(req: ChessComUserRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Укажи корректный ник на Chess.com")
 
     headers = {"User-Agent": "AppleChessCoach/1.0 (local-desktop-trainer)"}
+
+    def _fetch_json(url: str, timeout: int = 12) -> Dict[str, Any]:
+        g_req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(g_req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
     try:
-        arch_req = urllib.request.Request(
-            f"https://api.chess.com/pub/player/{username}/games/archives",
-            headers=headers,
-        )
-        with urllib.request.urlopen(arch_req, timeout=10) as resp:
-            archives = json.loads(resp.read().decode("utf-8")).get("archives", [])
+        archives = _fetch_json(f"https://api.chess.com/pub/player/{username}/games/archives", timeout=10).get("archives", [])
     except Exception as exc:
         raise HTTPException(status_code=404, detail=f"Не удалось найти игрока «{username}» на Chess.com ({exc})")
 
     if not archives:
         raise HTTPException(status_code=404, detail=f"У игрока «{username}» нет публичных партий в архиве")
 
-    # Fetch up to the 2 most recent monthly archives
-    pgn_chunks: List[str] = []
-    for url in reversed(archives[-2:]):
+    # Fetch newest monthly archive FIRST with 1 retry — NEVER silently skip it!
+    newest_url = archives[-1]
+    newest_data: Optional[Dict[str, Any]] = None
+    last_err: Optional[Exception] = None
+    for attempt in range(2):
         try:
-            g_req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(g_req, timeout=12) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-                for gm in reversed(data.get("games", [])):
-                    if gm.get("pgn"):
-                        pgn_chunks.append(gm["pgn"])
-                        if len(pgn_chunks) >= 30:
-                            break
+            newest_data = _fetch_json(newest_url, timeout=12)
+            break
+        except Exception as exc:
+            last_err = exc
+            if attempt == 0:
+                time.sleep(0.4)
+    if newest_data is None:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Не удалось загрузить свежий архив Chess.com ({newest_url}): {last_err}",
+        )
+
+    raw_games = [
+        gm for gm in (newest_data.get("games") or [])
+        if gm.get("pgn") and gm.get("rules", "chess") == "chess"
+    ]
+    if len(raw_games) < 30 and len(archives) >= 2:
+        try:
+            prev_data = _fetch_json(archives[-2], timeout=12)
+            for gm in (prev_data.get("games") or []):
+                if gm.get("pgn") and gm.get("rules", "chess") == "chess":
+                    raw_games.append(gm)
+        except Exception:
+            pass
+
+    raw_games.sort(key=lambda g: int(g.get("end_time") or 0), reverse=True)
+    games: List[Dict[str, Any]] = []
+    for gm in raw_games:
+        if len(games) >= 30:
+            break
+        try:
+            parsed_list = parse_multi_pgn(gm["pgn"], max_games=1)
+            if not parsed_list:
+                continue
+            item = parsed_list[0]
+            w_obj = gm.get("white") or {}
+            b_obj = gm.get("black") or {}
+            if not item.get("white") or item["white"] in ("?", "White"):
+                item["white"] = w_obj.get("username") or item.get("white") or "White"
+            if not item.get("black") or item["black"] in ("?", "Black"):
+                item["black"] = b_obj.get("username") or item.get("black") or "Black"
+            if not item.get("white_elo") and w_obj.get("rating"):
+                item["white_elo"] = str(w_obj["rating"])
+            if not item.get("black_elo") and b_obj.get("rating"):
+                item["black_elo"] = str(b_obj["rating"])
+            et = int(gm.get("end_time") or 0)
+            item["end_time"] = et
+            item["time_class"] = gm.get("time_class", "")
+            if et > 0:
+                item["date_time"] = datetime.fromtimestamp(et, tz=timezone.utc).strftime("%d.%m %H:%M")
+            item["index"] = len(games)
+            games.append(item)
         except Exception:
             continue
-        if len(pgn_chunks) >= 30:
-            break
 
-    games = parse_multi_pgn("\n\n".join(pgn_chunks), max_games=30)
     if not games:
         raise HTTPException(status_code=404, detail="Не удалось извлечь PGN из архива Chess.com")
 
@@ -1282,6 +1348,12 @@ def analyze_imported_game(index: int) -> Dict[str, Any]:
     w_lbl = f"{gm['white']} ({gm['white_elo']})" if gm.get("white_elo") else gm["white"]
     b_lbl = f"{gm['black']} ({gm['black_elo']})" if gm.get("black_elo") else gm["black"]
     report["title"] = f"{w_lbl} vs {b_lbl} ({gm['result']})"
+    report["players"] = {
+        "white": gm["white"],
+        "black": gm["black"],
+        "white_elo": _safe_int(gm.get("white_elo")),
+        "black_elo": _safe_int(gm.get("black_elo")),
+    }
     return report
 
 

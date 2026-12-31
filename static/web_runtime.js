@@ -41,7 +41,7 @@
               try { w.terminate(); } catch (_) {}
               reject(new Error("Stockfish worker timeout: " + url));
             }
-          }, 12000);
+          }, 22000);
           w.onmessage = (e) => {
             const line = String(e.data || "").trim();
             if (!uciDone) {
@@ -75,9 +75,16 @@
         WebAssembly.validate(Uint8Array.of(0x0, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00));
 
       this.readyPromise = wasmSupported
-        ? bootOne("./static/vendor/stockfish.wasm.js").catch(() => bootOne("./static/vendor/stockfish.js"))
+        ? bootOne("./static/vendor/stockfish-19-lite-single.js")
+            .catch(() => bootOne("./static/vendor/stockfish.wasm.js"))
+            .catch(() => bootOne("./static/vendor/stockfish.js"))
         : bootOne("./static/vendor/stockfish.js");
       return this.readyPromise;
+    }
+
+    async newGame() {
+      await this.init();
+      return this.enqueue(() => this._runCommand(["ucinewgame", "isready"], "readyok"));
     }
 
     enqueue(taskFn) {
@@ -216,7 +223,7 @@
         return "Stockfish WASM";
       });
 
-      pyWorker = new Worker("./static/pyodide_worker.js?v=9");
+      pyWorker = new Worker("./static/pyodide_worker.js?v=10");
 
       const pyReady = new Promise((resolve, reject) => {
         pyWorker.onmessage = async (e) => {
@@ -242,6 +249,15 @@
             }
             return;
           }
+          if (msg.type === "rpc_sf_newgame") {
+            try {
+              await sfWorker.newGame();
+              pyWorker.postMessage({ type: "rpc_reply", rpcId: msg.rpcId, data: true });
+            } catch (err) {
+              pyWorker.postMessage({ type: "rpc_reply", rpcId: msg.rpcId, error: String(err) });
+            }
+            return;
+          }
           if (msg.type === "rpc_sf_analyze") {
             try {
               const res = await sfWorker.analyze(
@@ -258,10 +274,19 @@
             return;
           }
           if (msg.type === "rpc_fetch_text") {
-            try {
-              const resp = await fetch(msg.url);
+            const fetchOnce = async () => {
+              const resp = await fetch(msg.url, { cache: "no-store" });
               if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-              const text = await resp.text();
+              return await resp.text();
+            };
+            try {
+              let text;
+              try {
+                text = await fetchOnce();
+              } catch (_) {
+                await new Promise((r) => setTimeout(r, 400));
+                text = await fetchOnce();
+              }
               pyWorker.postMessage({ type: "rpc_reply", rpcId: msg.rpcId, data: text });
             } catch (err) {
               pyWorker.postMessage({ type: "rpc_reply", rpcId: msg.rpcId, error: String(err) });

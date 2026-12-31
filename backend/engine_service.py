@@ -358,12 +358,31 @@ def classify_move(
         return _res("good", "Хороший ход", "✓", "#96af8b", accuracy)
 
     # --- CHESS.COM MISS (✕ Упущенный шанс) ---
-    if before_mover >= 72.0 and after_mover >= 44.0 and win_loss >= 14.0:
+    # Missed a clear winning/tactical shot while keeping the position equal or playable (not losing)
+    best_is_capture = False
+    if best_uci:
+        try:
+            bmv = chess.Move.from_uci(best_uci)
+            best_is_capture = board_before.is_capture(bmv)
+        except ValueError:
+            best_is_capture = False
+    best_gap = 0.0
+    if second_best_win_pct is not None:
+        second_m = second_best_win_pct if mover_color == chess.WHITE else (100.0 - second_best_win_pct)
+        best_gap = max(0.0, before_mover - second_m)
+
+    if after_mover >= 38.0 and (
+        (before_mover >= 65.0 and win_loss >= 12.0)
+        or ((best_is_capture or best_gap >= 10.0) and before_mover >= 56.0 and win_loss >= 10.0)
+    ):
         return _res("miss", "Упущенный шанс", "✕", "#ef6b63", accuracy)
 
     if win_loss <= 13.5:
         return _res("inaccuracy", "Неточность", "?!", "#f7c631", accuracy)
     if win_loss <= 22.0:
+        return _res("mistake", "Ошибка", "?", "#e58f2a", accuracy)
+    # Do not label a move as a ?? Blunder if the resulting position is still equal/playable and win_loss <= 28%
+    if after_mover >= 38.0 and win_loss <= 28.0:
         return _res("mistake", "Ошибка", "?", "#e58f2a", accuracy)
     return _res("blunder", "Зевок!", "??", "#ca3431", accuracy)
 

@@ -260,6 +260,7 @@ def analyze_moves_uci(
     critical_moments: List[Dict[str, Any]] = []
     played_uci_prefix: List[str] = []
     last_book_ply = 0
+    prev_mv_to_sq: Optional[int] = None
 
     for idx, mv in enumerate(valid_moves):
         ply = idx + 1
@@ -401,6 +402,8 @@ def analyze_moves_uci(
         ):
             is_sac = is_genuine_sacrifice(board_before, mv, board, mover_color)
 
+        is_recapture = bool(captured_val > 0 and prev_mv_to_sq is not None and mv.to_square == prev_mv_to_sq)
+
         ply_rec = {
             "ply": ply,
             "side": side_str,
@@ -409,6 +412,7 @@ def analyze_moves_uci(
             "is_book_clean": is_book_clean,
             "is_forced": legal_cnt <= 1,
             "is_best": is_best,
+            "is_recapture": is_recapture,
             "phase": phase,
             "before_m": before_win_mover,
             "after_m": after_win_mover,
@@ -505,6 +509,7 @@ def analyze_moves_uci(
             })
 
         cur_eval = after_eval
+        prev_mv_to_sq = mv.to_square
 
     w_acc = compute_calibrated_caps2(side_ply_records["white"])
     b_acc = compute_calibrated_caps2(side_ply_records["black"])

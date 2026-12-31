@@ -1797,10 +1797,18 @@ body.rtl .coach-bubble::before {
   border-left: 3px solid var(--accent-green);
 }
 
+.coach-bubble .coach-tip strong {
+  color: #24211e !important;
+}
+
 .coach-card.mood-alert .coach-bubble .coach-tip {
   background: rgba(224, 79, 71, 0.1);
   color: #8f241f;
   border-left-color: var(--accent-apple);
+}
+
+.coach-card.mood-alert .coach-bubble .coach-tip strong {
+  color: #5f1511 !important;
 }
 
 .coach-review-actions {
@@ -1868,7 +1876,31 @@ body.rtl .coach-bubble::before {
   .player-strip,
   .board-toolbar {
     width: 100%;
+    max-width: 100%;
+    min-width: 0;
     margin-left: 0;
+    flex-wrap: wrap;
+    gap: 6px;
+    box-sizing: border-box;
+  }
+
+  .player-strip .player-info {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .player-strip .player-name {
+    max-width: 155px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: inline-block;
+    vertical-align: bottom;
+  }
+
+  .bot-hud-badges {
+    flex-shrink: 0;
+    gap: 4px;
   }
 
   .board-with-eval {
