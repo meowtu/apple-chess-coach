@@ -1371,6 +1371,21 @@
     state.selectedSq = null;
     state.activeRollback = null;
 
+    const ccInput = (document.getElementById("chesscomUsername")?.value || "").trim().toLowerCase();
+    const savedUser = (localStorage.getItem("apple_chess_cc_user") || "").trim().toLowerCase();
+    const userNick = ccInput || savedUser;
+    const wName = (rep.players?.white || "").trim().toLowerCase();
+    const bName = (rep.players?.black || "").trim().toLowerCase();
+    if (userNick && bName && bName === userNick && wName !== userNick) {
+      state.flipped = true;
+    } else if (userNick && wName && wName === userNick) {
+      state.flipped = false;
+    } else if (state.game?.player_color === "black" && (!rep.players || bName === "ты")) {
+      state.flipped = true;
+    }
+    syncGridOrientation();
+    renderPlayerBars();
+
     document.getElementById("analyzerResults").style.display = "flex";
     document.getElementById("btnExitAnalyzer").style.display = "inline-flex";
     document.getElementById("anTitle").textContent = rep.title || "Разбор партии";
@@ -1786,6 +1801,7 @@
     renderMoveBadge(step.to, step.classification);
     renderNavControls();
     renderModeBanner();
+    renderPlayerBars();
 
     renderEvalBarValues(step.eval.win_percent, step.eval.eval_text);
     const bw = evalToBwBadge(step.eval);
@@ -2174,19 +2190,22 @@
     document.getElementById("importedGamesTitle").textContent = `📂 ${sourceLabel}`;
     document.getElementById("importedGamesCount").textContent = `${games.length} шт.`;
 
+    const tcIcon = { bullet: "🔥", blitz: "⚡", rapid: "⏱️", daily: "☀️" };
     list.innerHTML = "";
     games.forEach((gm) => {
       const row = document.createElement("div");
       row.className = "imported-game-row";
       const wElo = gm.white_elo ? ` (${gm.white_elo})` : "";
       const bElo = gm.black_elo ? ` (${gm.black_elo})` : "";
+      const tc = gm.time_class ? `${tcIcon[gm.time_class] || "♟️"} ` : "";
+      const dt = gm.date_time || gm.date || "";
       row.innerHTML = `
         <div style="min-width:0;">
           <div style="font-size:12px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-            ⬜ ${gm.white}${wElo} — ⬛ ${gm.black}${bElo}
+            ⬜ ${escapeHtml(gm.white)}${wElo} — ⬛ ${escapeHtml(gm.black)}${bElo}
           </div>
           <div style="font-size:11px; color:var(--text-muted);">
-            <strong style="color:var(--accent-gold);">${gm.result}</strong> • ${gm.opening} • ${Math.ceil(gm.plies / 2)} ходов ${gm.date ? "• " + gm.date : ""}
+            <strong style="color:var(--accent-gold);">${escapeHtml(gm.result)}</strong> • ${tc}${escapeHtml(gm.opening)} • ${Math.ceil(gm.plies / 2)} ходов ${dt ? "• " + escapeHtml(dt) : ""}
           </div>
         </div>
         <button class="btn btn-primary btn-sm" style="padding:4px 9px; font-size:11px; flex-shrink:0;">🔬 Разобрать</button>
@@ -2280,24 +2299,103 @@
   }
 
   function renderPlayerBars() {
-    const g = state.game;
-    const mat = g.material || { diff_white: 0, captured_by_white: [], captured_by_black: [] };
-    const botSide = g.player_color === "white" ? "black" : "white";
+    const topAvatar = document.getElementById("topAvatar");
+    const topNameEl = document.getElementById("topName");
+    const topEloEl = document.getElementById("topElo");
+    const topCapEl = document.getElementById("topCaptured");
+    const inlineSel = document.getElementById("inlineEloSelect");
+    const botAvatar = document.getElementById("bottomAvatar");
+    const botNameEl = document.getElementById("bottomName");
+    const botEloEl = document.getElementById("bottomElo");
+    const botCapEl = document.getElementById("bottomCaptured");
+    const accBadge = document.getElementById("accuracyBadge");
 
+    const bottomColor = state.flipped ? "black" : "white";
+    const topColor = state.flipped ? "white" : "black";
+    const colorLbl = (c) => (c === "white" ? t("white") : t("black"));
+
+    const rep = state.analyzerReport;
+    if (rep) {
+      const players = rep.players || {};
+      const ccInput = (document.getElementById("chesscomUsername")?.value || "").trim().toLowerCase();
+      const savedUser = (localStorage.getItem("apple_chess_cc_user") || "").trim().toLowerCase();
+      const userNick = ccInput || savedUser;
+
+      const nameFor = (c) => players[c] || colorLbl(c);
+      const eloFor = (c) => players[`${c}_elo`] || "";
+      const isUser = (c) => {
+        const nm = (players[c] || "").trim().toLowerCase();
+        return Boolean(nm && (nm === "ты" || (userNick && nm === userNick)));
+      };
+
+      const topIsUser = isUser(topColor);
+      const botIsUser = isUser(bottomColor);
+      if (topAvatar) topAvatar.textContent = topIsUser ? "👤" : "♟️";
+      if (botAvatar) botAvatar.textContent = botIsUser ? "👤" : "♟️";
+
+      if (inlineSel) inlineSel.style.display = "none";
+      if (topEloEl) {
+        topEloEl.style.display = "inline";
+        const te = eloFor(topColor);
+        topEloEl.textContent = `${te ? te + " • " : ""}(${colorLbl(topColor)})`;
+      }
+      topNameEl.textContent = nameFor(topColor);
+      topCapEl.innerHTML = "";
+
+      botNameEl.textContent = nameFor(bottomColor);
+      const be = eloFor(bottomColor);
+      botEloEl.textContent = `${be ? be + " • " : ""}(${colorLbl(bottomColor)})`;
+      botCapEl.innerHTML = "";
+
+      const bAcc = rep[bottomColor]?.accuracy;
+      accBadge.textContent = bAcc !== undefined && bAcc !== null ? `${t("accuracy")}: ${bAcc}%` : `${t("accuracy")}: —`;
+      return;
+    }
+
+    const g = state.game;
+    if (!g) return;
+    const mat = g.material || { diff_white: 0, captured_by_white: [], captured_by_black: [] };
     const fmtCap = (arr, diff) => {
       const icons = arr.map((p) => PIECE_UNICODE[p] || "").join("");
       return icons + (diff > 0 ? `<span class="mat-diff">+${diff}</span>` : "");
     };
     const whiteHtml = fmtCap(mat.captured_by_white, mat.diff_white);
     const blackHtml = fmtCap(mat.captured_by_black, -mat.diff_white);
+    const capFor = (c) => (c === "white" ? whiteHtml : blackHtml);
+    const botLabel = g.mode === "opening_drill" ? t("sparringBot") : t("botName");
+    const userAtBottom = g.player_color === bottomColor;
 
-    document.getElementById("topName").textContent = g.mode === "opening_drill" ? t("sparringBot") : t("botName");
-    document.getElementById("topCaptured").innerHTML = botSide === "white" ? whiteHtml : blackHtml;
-    document.getElementById("bottomName").textContent = t("you");
-    document.getElementById("bottomElo").textContent = g.player_color === "white" ? `(${t("white")})` : `(${t("black")})`;
-    document.getElementById("bottomCaptured").innerHTML = g.player_color === "white" ? whiteHtml : blackHtml;
+    if (userAtBottom) {
+      if (topAvatar) topAvatar.textContent = "🤖";
+      topNameEl.textContent = botLabel;
+      if (inlineSel) inlineSel.style.display = "";
+      if (topEloEl) {
+        topEloEl.style.display = "inline";
+        topEloEl.textContent = `(${colorLbl(topColor)})`;
+      }
+      topCapEl.innerHTML = capFor(topColor);
 
-    document.getElementById("accuracyBadge").textContent =
+      if (botAvatar) botAvatar.textContent = "👤";
+      botNameEl.textContent = t("you");
+      botEloEl.textContent = `(${colorLbl(bottomColor)})`;
+      botCapEl.innerHTML = capFor(bottomColor);
+    } else {
+      if (topAvatar) topAvatar.textContent = "👤";
+      topNameEl.textContent = t("you");
+      if (inlineSel) inlineSel.style.display = "none";
+      if (topEloEl) {
+        topEloEl.style.display = "inline";
+        topEloEl.textContent = `(${colorLbl(topColor)})`;
+      }
+      topCapEl.innerHTML = capFor(topColor);
+
+      if (botAvatar) botAvatar.textContent = "🤖";
+      botNameEl.textContent = botLabel;
+      botEloEl.textContent = `${g.bot_elo || ""} ELO (${colorLbl(bottomColor)})`.trim();
+      botCapEl.innerHTML = capFor(bottomColor);
+    }
+
+    accBadge.textContent =
       g.accuracy !== null && g.accuracy !== undefined ? `${t("accuracy")}: ${g.accuracy}%` : `${t("accuracy")}: —`;
   }
 
@@ -2790,13 +2888,16 @@
     document.getElementById("btnFlip").addEventListener("click", () => {
       state.flipped = !state.flipped;
       syncGridOrientation();
-      if (state.analyzerReport) renderAnalyzerBoardStep();
-      else if (state.game) renderAll({ animatePiecePositions: true });
-      else {
+      if (state.analyzerReport) {
+        renderAnalyzerBoardStep();
+      } else if (state.game) {
+        renderAll({ animatePiecePositions: true });
+      } else {
         for (const [sq, sp] of state.pieceSprites.entries()) {
           setSpriteTransform(sp.el, sq, false);
         }
       }
+      renderPlayerBars();
     });
 
     // Keyboard Arrow Navigation (← → ↑ ↓ Home End)

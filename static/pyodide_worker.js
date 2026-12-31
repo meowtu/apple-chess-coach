@@ -22,6 +22,10 @@ self.js_sf_analyze = async function (fen, depth, movetime, multipv, skillLevel) 
   return JSON.stringify(res);
 };
 
+self.js_sf_newgame = async function () {
+  return await callMainRpc("rpc_sf_newgame", {});
+};
+
 self.js_fetch_text = async function (url) {
   return await callMainRpc("rpc_fetch_text", { url });
 };
@@ -380,6 +384,11 @@ srv.engine_service = browser_engine
 
 
 async def _warm_game_timeline(moves_uci, initial_fen=chess.STARTING_FEN, depth=12):
+    try:
+        await js.js_sf_newgame()
+    except Exception:
+        pass
+    browser_engine._cache.clear()
     b = chess.Board(initial_fen)
     fens = [b.fen()]
     valid = []
@@ -402,7 +411,7 @@ async def _warm_game_timeline(moves_uci, initial_fen=chess.STARTING_FEN, depth=1
         if fb.legal_moves.count() <= 1:
             await browser_engine.warm(fb, depth=depth, movetime=30, multipv=1, include_null_threat=False)
         else:
-            await browser_engine.warm(fb, depth=depth, movetime=650, multipv=3, include_null_threat=False)
+            await browser_engine.warm(fb, depth=depth, movetime=550, multipv=3, include_null_threat=False)
 
 
 async def dispatch_api(url: str, method: str, body_json: str, sid: str, public_url: str):
@@ -428,6 +437,7 @@ async def dispatch_api(url: str, method: str, body_json: str, sid: str, public_u
             return json.dumps(srv.upload_chesscom_file(srv.UploadPgnFileRequest(**body)), ensure_ascii=False)
 
         if url == "/api/chesscom/fetch_user":
+            from datetime import datetime as _dt, timezone as _tz
             username = (body.get("username") or "").strip().lower()
             if not username or len(username) > 40:
                 raise HTTPException(400, "Укажи корректный ник на Chess.com")
@@ -438,20 +448,67 @@ async def dispatch_api(url: str, method: str, body_json: str, sid: str, public_u
                 raise HTTPException(404, f"Не удалось найти игрока «{username}» на Chess.com ({exc})")
             if not archives:
                 raise HTTPException(404, f"У игрока «{username}» нет публичных партий в архиве")
-            pgn_chunks = []
-            for aurl in reversed(archives[-2:]):
+
+            # Fetch newest monthly archive FIRST (never silently skip it!)
+            newest_url = archives[-1]
+            newest_data = None
+            last_err = None
+            for _attempt in range(2):
                 try:
-                    data = json.loads(await js.js_fetch_text(aurl))
-                    for gm in reversed(data.get("games", [])):
-                        if gm.get("pgn"):
-                            pgn_chunks.append(gm["pgn"])
-                            if len(pgn_chunks) >= 30:
-                                break
+                    newest_data = json.loads(await js.js_fetch_text(newest_url))
+                    break
+                except Exception as exc:
+                    last_err = exc
+            if newest_data is None:
+                raise HTTPException(
+                    502,
+                    f"Не удалось загрузить свежий архив Chess.com ({newest_url}): {last_err}",
+                )
+
+            raw_games = [
+                gm for gm in (newest_data.get("games") or [])
+                if gm.get("pgn") and gm.get("rules", "chess") == "chess"
+            ]
+            # Top up from previous month only if current month has fewer than 30 standard games
+            if len(raw_games) < 30 and len(archives) >= 2:
+                try:
+                    prev_data = json.loads(await js.js_fetch_text(archives[-2]))
+                    for gm in (prev_data.get("games") or []):
+                        if gm.get("pgn") and gm.get("rules", "chess") == "chess":
+                            raw_games.append(gm)
+                except Exception:
+                    pass
+
+            raw_games.sort(key=lambda g: int(g.get("end_time") or 0), reverse=True)
+            games = []
+            for gm in raw_games:
+                if len(games) >= 30:
+                    break
+                try:
+                    parsed_list = parse_multi_pgn(gm["pgn"], max_games=1)
+                    if not parsed_list:
+                        continue
+                    item = parsed_list[0]
+                    w_obj = gm.get("white") or {}
+                    b_obj = gm.get("black") or {}
+                    if not item.get("white") or item["white"] in ("?", "White"):
+                        item["white"] = w_obj.get("username") or item.get("white") or "White"
+                    if not item.get("black") or item["black"] in ("?", "Black"):
+                        item["black"] = b_obj.get("username") or item.get("black") or "Black"
+                    if not item.get("white_elo") and w_obj.get("rating"):
+                        item["white_elo"] = str(w_obj["rating"])
+                    if not item.get("black_elo") and b_obj.get("rating"):
+                        item["black_elo"] = str(b_obj["rating"])
+                    et = int(gm.get("end_time") or 0)
+                    item["end_time"] = et
+                    item["time_class"] = gm.get("time_class", "")
+                    if et > 0:
+                        item["date_time"] = _dt.fromtimestamp(et, tz=_tz.utc).strftime("%d.%m %H:%M")
+                    item["index"] = len(games)
+                    games.append(item)
                 except Exception:
                     continue
-                if len(pgn_chunks) >= 30:
-                    break
-            games = parse_multi_pgn("\\n\\n".join(pgn_chunks), max_games=30)
+
             if not games:
                 raise HTTPException(404, "Не удалось извлечь PGN из архива Chess.com")
             srv._set_imported_cache(games)
@@ -667,7 +724,7 @@ self.onmessage = async (e) => {
       await pyodide.loadPackage(["numpy", "sqlite3"]);
 
       self.postMessage({ type: "status", text: "📦 Распаковываю Apple Chess Coach + веса нейросети..." });
-      const bundleResp = await fetch(msg.baseUrl + "static/vendor/app_bundle.zip?v=7");
+      const bundleResp = await fetch(msg.baseUrl + "static/vendor/app_bundle.zip?v=8");
       if (!bundleResp.ok) throw new Error(`Bundle HTTP ${bundleResp.status}`);
       const buf = await bundleResp.arrayBuffer();
       pyodide.FS.mkdirTree("/app");
