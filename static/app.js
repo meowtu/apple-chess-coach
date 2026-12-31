@@ -85,6 +85,7 @@
       ["#tab-analyzer > .card:first-child .card-title > span:first-child", "analyzerTitle"],
       ["#analyzerResults .card:nth-of-type(2) .card-title > span:first-child", "anGraphTitle"],
       ["#analyzerResults .card:nth-of-type(4) .card-title > span:first-child", "anCritTitle"],
+      ["#anFullMovesCard .card-title > span:first-child", "anMovesCardTitle"],
       ["#currentOpeningCard .card-title > span:first-child", "openingsCurTitle"],
       ["#tab-openings > .card:nth-of-type(2) .card-title > span:first-child", "openingsLibTitle"],
       ["#tab-neural > .card:nth-of-type(1) .card-title > span:first-child", "nnTitle"],
@@ -109,9 +110,11 @@
     // Update review action buttons & persona dropdown labels
     const btnShowU = document.getElementById("btnShowUniverse");
     const btnExitU = document.getElementById("btnExitUniverse");
+    const btnNextKey = document.getElementById("btnCoachNextKey");
     const btnNextU = document.getElementById("btnCoachNext");
     if (btnShowU && dict.showUniverseBtn) btnShowU.textContent = dict.showUniverseBtn;
     if (btnExitU && dict.exitUniverseBtn) btnExitU.textContent = dict.exitUniverseBtn;
+    if (btnNextKey && dict.nextKeyBtn) btnNextKey.textContent = dict.nextKeyBtn;
     if (btnNextU && dict.nextMoveBtn) btnNextU.textContent = dict.nextMoveBtn;
 
     const pSel = document.getElementById("personaSelect");
@@ -181,11 +184,13 @@
     const actions = document.getElementById("coachReviewActions");
     const btnShowU = document.getElementById("btnShowUniverse");
     const btnExitU = document.getElementById("btnExitUniverse");
+    const btnNextKey = document.getElementById("btnCoachNextKey");
     const btnNext = document.getElementById("btnCoachNext");
     if (showReviewActions) {
       actions.style.display = "flex";
       btnShowU.style.display = inUniverse ? "none" : "inline-flex";
       btnExitU.style.display = inUniverse ? "inline-flex" : "none";
+      if (btnNextKey) btnNextKey.style.display = inUniverse ? "none" : "inline-flex";
       btnNext.style.display = inUniverse ? "none" : "inline-flex";
     } else {
       actions.style.display = "none";
@@ -367,6 +372,15 @@
       void el.offsetWidth;
       el.classList.remove("no-anim");
     }
+  }
+
+  function escapeHtml(text) {
+    if (text === null || text === undefined) return "";
+    return String(text)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
   }
 
   function formatRichText(text) {
@@ -850,13 +864,20 @@
     else if (state.analyzerReport) {
       const step = state.analyzerReport.timeline[state.analyzerPly];
       if (step) {
-        if (step.best_move_before_uci && step.cp_loss >= 60) {
+        const clsKey = step.classification?.key || "";
+        const isErr = clsKey === "inaccuracy" || clsKey === "mistake" || clsKey === "miss" || clsKey === "blunder";
+        const isBad = clsKey === "mistake" || clsKey === "miss" || clsKey === "blunder";
+        if (isErr && step.best_move_before_uci && step.best_move_before_uci !== step.uci) {
           const b = step.best_move_before_uci;
-          arrows.push({ from: b.slice(0, 2), to: b.slice(2, 4), color: "#81b64c", opacity: 0.9 });
+          arrows.push({ from: b.slice(0, 2), to: b.slice(2, 4), color: "#81b64c", opacity: 0.92 });
         }
-        if (step.refutation_uci && step.cp_loss >= 100) {
+        if (isBad && step.refutation_uci) {
           const r = step.refutation_uci;
           arrows.push({ from: r.slice(0, 2), to: r.slice(2, 4), color: "#ef4444", opacity: 0.88 });
+        }
+        if (!isErr && state.showEngineArrow && step.best_move_after_uci) {
+          const c = step.best_move_after_uci;
+          arrows.push({ from: c.slice(0, 2), to: c.slice(2, 4), color: "#22d3ee", opacity: 0.85 });
         }
       }
     }
@@ -1355,12 +1376,18 @@
     document.getElementById("anTitle").textContent = rep.title || "Разбор партии";
     document.getElementById("anOpeningTag").textContent = `${rep.opening.eco} ${rep.opening.name}`;
 
+    // Diamond Coach Game Summary
+    const sumEl = document.getElementById("anGameSummary");
+    if (sumEl) sumEl.innerHTML = rep.summary_text ? formatRichText(rep.summary_text) : "";
+
     // Overall Game Rating Hero Banner
     const grLbl = document.getElementById("anGameRatingLbl");
     if (grLbl) grLbl.textContent = t("anGameRatingLbl");
     const gr = rep.game_rating || {};
     const grElo = document.getElementById("anGameElo");
     if (grElo) grElo.textContent = gr.elo ? `~${gr.elo} ELO` : "—";
+    const grCi = document.getElementById("anGameCi");
+    if (grCi) grCi.textContent = gr.elo_ci ? `±${gr.elo_ci}` : "";
     const grTier = document.getElementById("anGameTier");
     if (grTier) grTier.textContent = gr.tier || "—";
 
@@ -1375,15 +1402,32 @@
       return html;
     };
 
+    const renderFactors = (elId, side) => {
+      const box = document.getElementById(elId);
+      if (!box) return;
+      const fs = (side && Array.isArray(side.factors)) ? side.factors : [];
+      box.innerHTML = fs.map((txt) => `<span class="an-factor-pill">${escapeHtml(txt)}</span>`).join("");
+    };
+
     document.getElementById("anWhiteAcc").textContent = `${rep.white.accuracy}%`;
     document.getElementById("anWhiteElo").innerHTML = fmtSideElo(rep.white);
     const wAcplEl = document.getElementById("anWhiteAcpl");
-    if (wAcplEl) wAcplEl.textContent = rep.white.acpl !== undefined ? `ACPL: ${rep.white.acpl}` : "";
+    if (wAcplEl) {
+      wAcplEl.textContent = rep.white.acpl !== undefined
+        ? `ACPL: ${rep.white.acpl}${rep.white.contested_acpl !== undefined ? ` • ⚔️ ${rep.white.contested_acpl}` : ""}`
+        : "";
+    }
+    renderFactors("anWhiteFactors", rep.white);
 
     document.getElementById("anBlackAcc").textContent = `${rep.black.accuracy}%`;
     document.getElementById("anBlackElo").innerHTML = fmtSideElo(rep.black);
     const bAcplEl = document.getElementById("anBlackAcpl");
-    if (bAcplEl) bAcplEl.textContent = rep.black.acpl !== undefined ? `ACPL: ${rep.black.acpl}` : "";
+    if (bAcplEl) {
+      bAcplEl.textContent = rep.black.acpl !== undefined
+        ? `ACPL: ${rep.black.acpl}${rep.black.contested_acpl !== undefined ? ` • ⚔️ ${rep.black.contested_acpl}` : ""}`
+        : "";
+    }
+    renderFactors("anBlackFactors", rep.black);
 
     // Phase Quality Strip (Opening / Middlegame / Endgame)
     const phasesBox = document.getElementById("anPhasesBox");
@@ -1652,6 +1696,83 @@
     });
   }
 
+  function renderAnalyzerStepLines(step) {
+    const box = document.getElementById("anStepLines");
+    if (!box) return;
+    const lines = (step && step.ply > 0 && Array.isArray(step.top_lines_before)) ? step.top_lines_before : [];
+    if (!lines.length) {
+      box.innerHTML = "";
+      return;
+    }
+    const lbl = t("anEngineLinesLbl") || "Топ линии движка до хода:";
+    const rowsHtml = lines.slice(0, 3).map((ln, idx) => {
+      const isPlayed = step.uci && ln.uci === step.uci;
+      const isBest = idx === 0;
+      const pvTxt = (ln.pv_san || [ln.san]).slice(0, 5).join(" ");
+      const cls = "an-pv-row" + (isBest ? " is-best" : "") + (isPlayed ? " is-played" : "");
+      const star = isBest ? "★ " : "";
+      const tag = isPlayed ? `<span class="an-pv-tag">●</span>` : "";
+      const evStr = escapeHtml(ln.eval_text || "0.0");
+      return `<div class="${cls}">
+        <span class="eval-bw-pill eval-bw-white" style="font-size:10px; padding:1px 5px; min-width:38px; text-align:center;">${evStr}</span>
+        <span class="an-pv-seq">${star}${escapeHtml(pvTxt)}</span>
+        ${tag}
+      </div>`;
+    }).join("");
+    box.innerHTML = `<div class="an-step-lines-lbl">${escapeHtml(lbl)}</div>${rowsHtml}`;
+  }
+
+  function renderAnalyzerMovesList() {
+    const rep = state.analyzerReport;
+    const box = document.getElementById("anMovesGrid");
+    if (!box || !rep || !Array.isArray(rep.timeline)) return;
+    const moves = rep.timeline.slice(1);
+    if (!moves.length) {
+      box.innerHTML = "";
+      return;
+    }
+    let html = "";
+    for (let i = 0; i < moves.length; i += 2) {
+      const wm = moves[i];
+      const bm = moves[i + 1];
+      const num = wm ? wm.move_number : Math.floor(i / 2) + 1;
+      const mkBtn = (m) => {
+        if (!m) return `<div></div>`;
+        const cls = m.classification || {};
+        const badge = cls.badge
+          ? `<span class="an-mv-badge" style="background:${cls.color || "#666"}">${escapeHtml(cls.badge)}</span>`
+          : "";
+        const active = state.analyzerPly === m.ply ? " active" : "";
+        return `<button type="button" class="an-mv-btn${active}" data-ply="${m.ply}">
+          <span>${escapeHtml(m.san)}</span>${badge}
+        </button>`;
+      };
+      html += `<div class="an-mv-row"><span class="an-mv-num">${num}.</span>${mkBtn(wm)}${mkBtn(bm)}</div>`;
+    }
+    box.innerHTML = html;
+    box.querySelectorAll(".an-mv-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const ply = Number(btn.dataset.ply);
+        if (!Number.isNaN(ply)) jumpToPly(ply);
+      });
+    });
+    const act = box.querySelector(".an-mv-btn.active");
+    if (act) {
+      const top = act.offsetTop - box.offsetTop;
+      const bot = top + act.offsetHeight;
+      if (top < box.scrollTop) box.scrollTop = Math.max(0, top - 8);
+      else if (bot > box.scrollTop + box.clientHeight) box.scrollTop = bot - box.clientHeight + 8;
+    }
+  }
+
+  function jumpToNextCriticalMoment() {
+    const rep = state.analyzerReport;
+    if (!rep || !Array.isArray(rep.critical_moments) || !rep.critical_moments.length) return;
+    const plies = rep.critical_moments.map((m) => m.ply).sort((a, b) => a - b);
+    const nextPly = plies.find((p) => p > state.analyzerPly);
+    jumpToPly(nextPly !== undefined ? nextPly : plies[0]);
+  }
+
   function renderAnalyzerBoardStep() {
     const rep = state.analyzerReport;
     if (!rep) return;
@@ -1675,6 +1796,7 @@
     document.getElementById("anStepHeader").textContent =
       step.ply === 0 ? "0" : `${step.move_number}. ${step.san} (${sideTxt})`;
     document.getElementById("anStepComment").innerHTML = formatRichText(step.comment);
+    renderAnalyzerStepLines(step);
 
     // Update Chess.com-style Coach Speech Bubble with Persona + "Show Best Line (Parallel Universe)" button!
     const clsKey = step.classification?.key;
@@ -1705,6 +1827,7 @@
       state.analyzerPly
     );
     renderAnalyzerCriticalList();
+    renderAnalyzerMovesList();
   }
 
   // ---------- 8. Render All Live Panels ----------
@@ -2640,6 +2763,8 @@
 
     document.getElementById("btnShowUniverse").addEventListener("click", enterParallelUniverse);
     document.getElementById("btnExitUniverse").addEventListener("click", exitParallelUniverse);
+    const btnNextKey = document.getElementById("btnCoachNextKey");
+    if (btnNextKey) btnNextKey.addEventListener("click", jumpToNextCriticalMoment);
     document.getElementById("btnCoachNext").addEventListener("click", () => {
       jumpToPly(getCurrentPly() + 1);
     });
